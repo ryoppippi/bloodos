@@ -76,8 +76,10 @@ priv fn test_qemu() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails {
 }
 
 priv fn build_probes() needs { std.sys.Process } fails { std.sys.IoError, Problem } {
-    run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "machine/exceptions.S", "-o", "build/exceptions.o"])?
-    run(["ld.lld", "-T", "kernel.ld", "build/exceptions.o", "-o", "build/exceptions.elf"])?
+    for (source, name) in [("machine/exceptions.S", "exceptions"), ("test/clock.S", "clock")] {
+        run(["llvm-mc", "-triple=aarch64", "-filetype=obj", source.clone(), "-o", "build/$name.o"])?
+        run(["ld.lld", "-T", "kernel.ld", "build/$name.o", "-o", "build/$name.elf"])?
+    }
     run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "test/pages.S", "-o", "build/pages.o"])?
     run(["ld.lld", "-z", "max-page-size=4096", "-T", "sdk/app.ld", "build/pages.o", "-o", "build/pages.elf"])?
     run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "test/runtime.S", "-o", "build/test-runtime.o"])?

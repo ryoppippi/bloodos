@@ -147,6 +147,18 @@ test('typing between worker slices preserves round-robin order', () => {
   assert.ok(slices.every(n => n >= 20), `Worker lost turns during input: ${slices}`)
 })
 
+test('both boards charge eight guest milliseconds for a fixed 8,192-instruction loop', () => {
+  const file = 'build/clock.elf'
+  const result = spawnSync(qemu[0], [...qemu.slice(1), file], { timeout: 10000 })
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr.toString())
+  assert.equal(result.stdout.toString(), '8')
+  const bytes = []
+  const cpu = createMachine(wasm, readFileSync(file), b => bytes.push(b))
+  assert.equal(drive(cpu), 2)
+  assert.deepEqual(Buffer.from(bytes), result.stdout)
+})
+
 function compareSession(input) {
   const board = spawnSync(qemu[0], [...qemu.slice(1), 'build/kernel.elf'], { input, timeout: 10000 })
   if (board.error) throw board.error

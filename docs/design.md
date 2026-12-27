@@ -18,7 +18,7 @@ Blood kernel + boot.S + runtime.S        Built-ins + user.S + runtime.S
 
 The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../tools/build.blood) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
 
-QEMU loads the kernel directly. [The Wasm loader](../web/vm.mjs) checks the kernel's ELF64 headers, physical ranges and entry point before copying its load segments into a fresh machine. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
+QEMU loads the kernel directly. Its [board configuration](../cli/qemu.json) advances virtual time by 1,024 ns per instruction while the CPU is running. This keeps the 10 ms boot slices independent of host scheduling. In particular, a descheduled emulator cannot spend a whole guest quantum between arming the timer and returning to EL0. The Wasm board uses 1,000 ns per instruction attempt. Both report eight whole milliseconds for the [same short loop](../test/clock.S). [The Wasm loader](../web/vm.mjs) checks the kernel's ELF64 headers, physical ranges and entry point before copying its load segments into a fresh machine. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
 
 The keyboard sends printable ASCII and editing control bytes. A command button sends Ctrl+U, the command and a carriage return together. The shell owns the only line editor, so cancelling a partially typed or overlong line works on both machines.
 
