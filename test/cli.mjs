@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -43,4 +43,27 @@ test('invalid input fails before boot and malformed apps are rejected in the gue
   assert.match(fail(['run', 'build/kernel.elf']), /Invalid application ELF/)
   assert.match(fail(['run', 'build/kernel.elf', '--unknown']), /unknown/i)
   assert.match(fail(['run', 'README.md']), /\.blood/)
+})
+
+test('shell snapshots travel between boots without replacing a host file', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'bloodos-snapshot-'))
+  try {
+    const save = ['shell', '--save', 'state.bfs']
+    const first = invoke(save, 'write memo hello\rhalt\r', tmp)
+    assert.doesNotMatch(first.stdout.toString(), /\x1e/)
+    const path = join(tmp, 'state.bfs')
+    const before = readFileSync(path)
+    assert.equal(before.toString('ascii', 0, 4), 'BFS1')
+    const restore = ['shell', '--restore', 'state.bfs']
+    assert.match(invoke(restore, 'cat memo\rhalt\r', tmp).stdout.toString(), /cat memo\nhello\n/)
+    assert.match(invoke(save, 'halt\r', tmp, 1).stderr.toString(), /exists/)
+    assert.deepEqual(readFileSync(path), before)
+    before[8] ^= 1
+    writeFileSync(path, before)
+    const failed = invoke([...restore, '--save', 'bad.bfs'], 'halt\r', tmp, 1)
+    assert.match(failed.stdout.toString(), /Invalid snapshot\./)
+    assert.equal(existsSync(join(tmp, 'bad.bfs')), false)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 })

@@ -44,7 +44,18 @@ priv fn report_result(session: Session) needs { Mmio } {
     put('\n')
 }
 
-priv fn execute(mut state: System, mut session: Session) -> u64 needs { Mmu } {
+priv fn export_files(files: Files) -> bool needs { Mmio } {
+    let bytes: [u8; 8192] = [0; 8192]
+    let size = encode_files(files, mut bytes)
+    if size == 0 { return false }
+    put(30)
+    put('F')
+    for byte in bytes[..size] { hex_byte(byte) }
+    put(31)
+    true
+}
+
+priv fn execute(mut state: System, mut session: Session) -> u64 needs { Mmu, BootSource } {
     session.status = 0
     session.output.size = 0
     session.input.cursor = 0

@@ -12,7 +12,7 @@ const wasm = readFileSync('build/machine.wasm')
 const hello = readFileSync('build/hello.elf')
 const upper = readFileSync('build/upper.elf')
 
-function session(record, commands = '') {
+function session(record, commands = '', ending = /\nPASS\n$/) {
   const dir = mkdtempSync(join(tmpdir(), 'bloodos-test-'))
   try {
     writeFileSync(join(dir, 'boot.bin'), record)
@@ -28,7 +28,7 @@ function session(record, commands = '') {
     const serial = Buffer.from(out)
     assert.equal(status, 2, 'EL' + cpu.el() + ' PC=' + cpu.pc().toString(16) + '\n' + serial.toString().slice(-260))
     assert.deepEqual(serial, qemu.stdout)
-    assert.match(serial.toString(), /\nPASS\n$/)
+    assert.match(serial.toString(), ending)
     return serial
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -91,4 +91,23 @@ test('both boards deliver a full 4096-byte stream exactly once', () => {
   const [code, data] = batch(upper, input)
   assert.equal(code, 0)
   assert.equal(data.toString(), input.toString().toUpperCase())
+})
+
+test('a live export and a clean shutdown save the same restorable RAM directory', () => {
+  const serial = session(bootRecord({ save: true, live: true }), 'write a one\rsnapshot\rhalt\r')
+  const frames = []
+  const reader = serialReader(() => {}, (tag, bytes) => {
+    assert.equal(tag, 'F')
+    frames.push(Buffer.from(bytes))
+  })
+  for (const byte of serial) reader.push(byte)
+  reader.end()
+  assert.equal(frames.length, 2)
+  assert.deepEqual(frames[0], frames[1])
+  const files = frames[0]
+  assert.match(session(bootRecord({ files }), 'cat a\rhalt\r').toString(), /blood> cat a\none\n/)
+  files[9] ^= 1
+  const log = session(bootRecord({ files, save: true }), 'halt\r', /Invalid snapshot\.\nFAIL\n$/)
+  assert.doesNotMatch(log.toString(), /blood>|\x1e/)
+  assert.doesNotMatch(session(bootRecord(), 'snapshot\rhalt\r').toString(), /\x1e/)
 })

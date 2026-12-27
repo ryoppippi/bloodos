@@ -1,5 +1,19 @@
 # BFS1 file snapshots
 
+Save and restore explicitly. Type `halt` or press Ctrl-D at an empty prompt
+to shut down cleanly. Choose a new path for each save.
+
+```sh
+printf 'write memo remember this\rhalt\r' | nix run . -- shell --save first.bfs
+printf 'cat memo\rhalt\r' | nix run . -- shell --restore first.bfs
+```
+
+The guest validates every record before starting the shell. The host writes
+a new private file only after a complete snapshot frame and a clean shutdown.
+An ordinary boot starts with empty RAM. A snapshot contains file data in
+plain text or binary, including any private input you chose to save. It
+excludes executable images, processes and the console history.
+
 A snapshot contains the occupied RAM files in slot order. Empty files keep their
 names. Vacant slots take no space, so restored slot numbers can change.
 

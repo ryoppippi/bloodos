@@ -1,17 +1,17 @@
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
+import { lstatSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { bootRecord } from '../web/boot.mjs'
-import { runApp, withBoot } from './board.mjs'
-import { programFrom } from './build.mjs'
+import { runApp, runShell } from './board.mjs'
+import { programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
 
 const usage = `BloodOS • one ARM64 guest, two machines
 
   bloodos                         boot an empty QEMU guest
   bloodos shell [app]             attach an app, then type app at the prompt
+    --restore FILE.bfs            restore a saved RAM directory at boot
+    --save FILE.bfs               save on a clean halt to a new file
   bloodos serve [app] [--port N]  serve requests on 127.0.0.1 via fresh Wasm guests
   bloodos build file.blood -o FILE.elf
   bloodos run [--wasm] app        compile if needed, run and return its exit code
@@ -35,12 +35,15 @@ function terminal(text) {
   return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '?')
 }
 
-async function shell(program) {
-  await withBoot(bootRecord({ program }), (script, args, cwd) => new Promise((resolve, reject) => {
-    const child = spawn('sh', [script, ...args], { cwd, stdio: 'inherit' })
-    child.once('error', reject)
-    child.once('close', code => code === 0 ? resolve() : reject(new Error('QEMU stopped unexpectedly')))
-  }))
+async function shell(file, { restore, save }) {
+  if (save !== undefined && (!save || lstatSync(save, { throwIfNoEntry: false }))) {
+    throw new Error('Choose a new snapshot path. The destination is empty or already exists.')
+  }
+  const files = restore === undefined ? undefined : readBounded(restore, 8192)
+  if (files?.length === 0) throw new Error('Snapshot is empty')
+  const program = file === undefined ? undefined : await programFrom(file)
+  const data = await runShell({ program, files, save: save !== undefined })
+  if (save !== undefined) writeFileSync(save, data, { flag: 'wx', mode: 0o600 })
 }
 
 async function listen(server, value) {
@@ -60,14 +63,17 @@ async function main() {
       output: { type: 'string', short: 'o' },
       wasm: { type: 'boolean' },
       port: { type: 'string' },
+      save: { type: 'string' },
+      restore: { type: 'string' },
     },
   })
   if (values.help || positionals[0] === 'help') return console.log(usage)
   const [command = 'shell', file] = positionals
   if (positionals.length > 2 || (values.wasm && command !== 'run') ||
       (values.port !== undefined && command !== 'serve') ||
+      (command !== 'shell' && (values.save !== undefined || values.restore !== undefined)) ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)
-  if (command === 'shell') return shell(file ? await programFrom(file) : undefined)
+  if (command === 'shell') return shell(file, values)
   if (command === 'build') {
     if (!file?.endsWith('.blood') || !values.output) throw new Error(usage)
     writeFileSync(values.output, await programFrom(file), { flag: 'wx', mode: 0o600 })

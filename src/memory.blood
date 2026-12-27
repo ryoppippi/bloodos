@@ -1,7 +1,6 @@
 namespace kernel
 
 priv extern service Mmu {
-    fn read(mut destination: [u8], address: u64) = "read_block"
     fn copy(destination: u64, source: u64, length: u64) = "copy_block"
     fn zero(page: u64) = "zero_page"
     fn entry(page: u64, index: u64, value: u64) = "table_entry"

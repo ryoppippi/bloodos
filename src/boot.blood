@@ -1,5 +1,9 @@
 namespace kernel
 
+priv extern service BootSource {
+    fn read(mut destination: [u8], address: u64) = "read_block"
+}
+
 priv const BOOT_BUFFER: u64 = 0x41000000
 priv const BOOT_INPUT: u64 = BOOT_BUFFER + 32
 priv const BOOT_FILES: u64 = BOOT_BUFFER + 8192
@@ -23,20 +27,30 @@ priv fn decode_boot(header: [u8]) -> Option<Boot> {
         input_size: little(header, 12, 4)
         files_size: little(header, 16, 4)
     }
-    if boot.flags > 3 || boot.elf_size > MAX_ELF || boot.input_size > 4096 ||
-        boot.files_size > 8192 { return .None }
+    if boot.flags > 7 || boot.elf_size > MAX_ELF || boot.input_size > 4096 ||
+        boot.files_size > MAX_ARCHIVE { return .None }
     .Some(boot)
 }
 
-priv fn boot_data() -> Option<Boot> needs { Mmu } {
+priv fn boot_data() -> Option<Boot> needs { BootSource } {
     let header: [u8; 32] = [0; 32]
-    Mmu.read(mut header, BOOT_BUFFER)
+    BootSource.read(mut header, BOOT_BUFFER)
     decode_boot(header)
 }
 
-priv fn application(size: u64) -> Option<Program> needs { Mmu } {
+priv fn application(size: u64) -> Option<Program> needs { BootSource } {
     let header: [u8; 1024] = [0; 1024]
     let end = if size < header.len() { size } else { header.len() }
-    Mmu.read(mut header[..end], BOOT_ELF)
+    BootSource.read(mut header[..end], BOOT_ELF)
     decode_program(header[..end], size)
+}
+
+priv fn restore_files(mut session: Session) -> bool needs { BootSource } {
+    let size = session.boot.files_size
+    if size == 0 { return true }
+    let bytes: [u8; 8192] = [0; 8192]
+    BootSource.read(mut bytes[..size], BOOT_FILES)
+    let .Some(files) = decode_files(bytes[..size]) else { return false }
+    session.files = move files
+    true
 }

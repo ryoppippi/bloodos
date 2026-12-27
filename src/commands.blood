@@ -160,6 +160,9 @@ priv fn command(line: [u8]) -> bool needs { Syscall } {
         write("cat F        read a file\n")
         write("rm F         remove a file\n")
         write("halt         power off\n")
+    } else if same(line, "snapshot") {
+        if Syscall.call(kernel.abi.SNAPSHOT, 0, 0) == 1 { write("RAM snapshot ready.\n") }
+        else { write("Use shell --save FILE to save RAM on halt.\n") }
     } else if same(line, "app") {
         let status = Syscall.call(kernel.abi.EXEC, 0, 0) & 0xffff
         if status == 0 { print_output() } else { show_status(status) }

@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +19,41 @@ export async function withBoot(record, launch) {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+export function runShell(options) {
+  return withBoot(bootRecord(options), async (script, args, cwd) => {
+    let data
+    let tail = ''
+    let output = []
+    const reader = serialReader(byte => output.push(byte), (tag, bytes) => {
+      if (tag !== 'F' || !options.save || data || bytes.length < 9) {
+        throw new Error('Unexpected snapshot response')
+      }
+      data = bytes
+    })
+    const child = spawn('sh', [script, ...args], { cwd, stdio: ['inherit', 'pipe', 'inherit'] })
+    async function forward() {
+      for await (const chunk of child.stdout) {
+        for (const byte of chunk) reader.push(byte)
+        if (output.length === 0) continue
+        const bytes = Buffer.from(output)
+        output = []
+        tail = (tail + bytes.toString('latin1')).slice(-6)
+        if (!process.stdout.write(bytes)) await once(process.stdout, 'drain')
+      }
+      reader.end()
+    }
+    try {
+      const [[code]] = await Promise.all([once(child, 'close'), forward()])
+      if (code !== 0 || tail !== '\nPASS\n' || (options.save && !data)) {
+        throw new Error('Guest did not shut down cleanly')
+      }
+      return data
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    }
+  })
 }
 
 function qemu(script, args, cwd) {

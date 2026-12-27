@@ -8,7 +8,7 @@ priv fn spawn(mut state: System, kind: u64) -> u64 needs { Mmu } {
     pid
 }
 
-priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs { Cpu, Mmio, Mmu } {
+priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs { Cpu, Mmio, Mmu, BootSource } {
     let op = state.tasks[slot].context.x[0]
     let arg = state.tasks[slot].context.x[1]
     let extra = state.tasks[slot].context.x[2]
@@ -20,6 +20,10 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
     if pid == 1 {
         if op >= kernel.abi.STAGE && op <= kernel.abi.REMOVE {
             return file_call(mut session.files, mut session.output, op, arg, extra)
+        }
+        if op == kernel.abi.SNAPSHOT {
+            if (session.boot.flags & 4) != 0 && export_files(session.files) { return 1 }
+            return 0
         }
         if op == kernel.abi.BATCH { return session.boot.flags & 1 }
         if op == kernel.abi.EXEC { return execute(mut state, mut session) }
@@ -60,7 +64,7 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
     0
 }
 
-priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
+priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs { Cpu, Mmio, Mmu, BootSource } {
     let cursor = 0u64
     while true {
         if state.tasks[0].wait is .Input && read_input() is .Some(byte) {

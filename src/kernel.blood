@@ -102,7 +102,7 @@ priv fn run_slice(mut context: Context, root: u64, ticks: u64) -> bool needs { C
 }
 
 @c_fn("kernel_main", signal_safe: true)
-pub fn start() needs { Cpu, Mmio, Mmu } {
+pub fn start() needs { Cpu, Mmio, Mmu, BootSource } {
     write("Hello from Blood!\n")
     init_memory()
     let frames = Frames {}
@@ -136,14 +136,20 @@ pub fn start() needs { Cpu, Mmio, Mmu } {
     release(mut frames, move right)
     release(mut frames, move left)
 
+    let .Some(boot) = boot_data() else { write("Invalid boot record.\nFAIL\n"); return }
+    let session = Session { boot }
+    if !restore_files(mut session) { write("Invalid snapshot.\nFAIL\n"); return }
     let state = System { frames: move frames }
     if spawn(mut state, kernel.abi.SHELL) != 1 || spawn(mut state, kernel.abi.ECHO) != 2 { return }
-    let .Some(boot) = boot_data() else { write("Invalid boot record.\n"); return }
-    let session = Session { boot }
     if boot.input_size != 0 {
-        Mmu.read(mut session.input.data[..boot.input_size], BOOT_INPUT)
+        BootSource.read(mut session.input.data[..boot.input_size], BOOT_INPUT)
         session.input.size = boot.input_size
     }
     let ok = run(mut state, mut session, ticks)
-    if shutdown(mut state) && ok { write("PASS\n") } else { write("FAIL\n") }
+    if !shutdown(mut state) || !ok { write("FAIL\n"); return }
+    if (boot.flags & 2) != 0 {
+        if !export_files(session.files) { write("FAIL\n"); return }
+        put('\n')
+    }
+    write("PASS\n")
 }
