@@ -1,0 +1,74 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct Extent { first: u64, pages: u64, flags: u64, bytes: u64 }
+
+@derive(Copy, Eq, Hash)
+priv enum MapState { Empty, Loading(Extent) }
+
+@derive(Copy)
+priv struct Mapping { copy_padding: bool = false }
+
+impl verify.Model<MapState, Extent> for Mapping {
+    fn init(_m: Self, mut out: Vec<MapState>) { out.push(.Empty) }
+
+    fn actions(_m: Self, s: MapState, mut out: Vec<Extent>) {
+        if !(s is .Empty) { return }
+        for first in 0..16u64 {
+            for pages in 1..(17 - first) {
+                let size = 4096 * pages
+                for flags in [4u64, 5, 6] {
+                    for bytes in [0u64, 1, size / 2, size - 1, size] {
+                        out.push(Extent { first, pages, flags, bytes })
+                    }
+                }
+            }
+        }
+    }
+
+    fn step(_m: Self, _s: MapState, e: Extent) -> Option<MapState> { .Some(.Loading(e)) }
+
+    fn check(m: Self, s: MapState, mut broken: Vec<verify.FailureId>) {
+        let .Loading(e) = s else { return }
+        let part = Segment {
+            address: 0x40700000 + e.first * 4096
+            offset: 131072 - e.pages * 4096
+            pages: e.pages
+            bytes: e.bytes
+            flags: e.flags
+        }
+        let copied = 0u64
+        for i in 0..e.pages {
+            let page = 0x40400000 + ((i * 13 + e.first) % 64) * 4096
+            let load = page_load(part, i, page)
+            if m.copy_padding && load.bytes < 4096 { load.bytes += 1 }
+            let backed = if e.bytes - copied < 4096 { e.bytes - copied } else { 4096u64 }
+            let expected = page | 0x747 | (1u64 << 53)
+            if e.flags != 6 { expected |= 128 }
+            if e.flags != 5 { expected |= 1u64 << 54 }
+            if load.index != 256 + e.first + i || load.descriptor != expected {
+                broken.push(verify.FailureId.invariant("page", .Custom("wrong user page or permissions")))
+                return
+            }
+            if load.bytes != backed || (backed != 0 && load.source != 0x41004000 + part.offset + copied) {
+                broken.push(verify.FailureId.invariant("copy", .Custom("wrong file bytes or zero tail")))
+                return
+            }
+            copied += load.bytes
+        }
+        if copied != e.bytes {
+            broken.push(verify.FailureId.invariant("copy", .Custom("incomplete segment")))
+        }
+    }
+}
+
+@tag("verify")
+test "every contiguous app extent maps the intended frames and copies only backed bytes" {
+    let spec = verify.spec<Mapping, MapState, Extent>(Mapping {})
+    let graph = spec.explore(.{})
+    assert graph.is_exhausted() && graph.states_len() == 2041 && graph.generated_edges() == 2040
+
+    let mutant = verify.spec<Mapping, MapState, Extent>(Mapping { copy_padding: true })
+    let result = mutant.try_explore(.{})
+    verify.breaks("copy beyond the file", result.verdict, .{ op: .Some("copy") }).assert_caught()
+}

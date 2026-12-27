@@ -75,18 +75,34 @@ priv fn program_entry(page: u64, flags: u64) -> u64 {
     value
 }
 
+@derive(Copy)
+priv struct PageLoad {
+    index: u64
+    descriptor: u64
+    source: u64
+    bytes: u64
+}
+
+priv fn page_load(part: Segment, index: u64, page: u64) -> PageLoad {
+    let offset = index * PAGE
+    let remaining = if part.bytes > offset { part.bytes - offset } else { 0u64 }
+    PageLoad {
+        index: ((part.address + offset) >> 12) & 511
+        descriptor: program_entry(page, part.flags)
+        source: BOOT_ELF + part.offset + offset
+        bytes: if remaining < PAGE { remaining } else { PAGE }
+    }
+}
+
 priv fn map_program(space: Space, image: Program) needs { Mmu } {
     map_stack(space)
     let frame = SPACE_PAGES
     for part in image.parts[..image.count] {
         for i in 0..part.pages {
             let page = space.pages[frame]
-            let offset = i * PAGE
-            if part.bytes > offset {
-                let bytes = part.bytes - offset
-                Mmu.copy(page, BOOT_ELF + part.offset + offset, if bytes < PAGE { bytes } else { PAGE })
-            }
-            Mmu.entry(space.pages[2], ((part.address + offset) >> 12) & 511, program_entry(page, part.flags))
+            let load = page_load(part, i, page)
+            if load.bytes != 0 { Mmu.copy(page, load.source, load.bytes) }
+            Mmu.entry(space.pages[2], load.index, load.descriptor)
             frame += 1
         }
     }
