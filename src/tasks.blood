@@ -12,6 +12,7 @@ priv struct Task {
     space: Space = Space {}
     quanta: u64 = 0
     progress: u64 = 0
+    idle_slices: u64 = 0
 }
 
 priv struct System {

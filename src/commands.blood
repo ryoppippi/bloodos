@@ -64,6 +64,34 @@ priv fn test_access() needs { Syscall } {
     else { write(" failed the isolation check.\n") }
 }
 
+priv fn show_status(status: u64) needs { Syscall } {
+    if status == kernel.abi.BAD_IMAGE { write("Invalid application ELF.\n") }
+    else if status == kernel.abi.NO_APP { write("No application loaded.\n") }
+    else if status == kernel.abi.NO_SPACE { write("Not enough free pages or slots.\n") }
+    else if status == kernel.abi.FAULTED { write("Application fault.\n") }
+    else if status == kernel.abi.TIMEOUT { write("Application time limit reached.\n") }
+    else if status == kernel.abi.OVERFLOW { write("Output exceeds 4096 bytes.\n") }
+    else {
+        write("Application exited with ")
+        number(status)
+        write(".\n")
+    }
+}
+
+priv fn launch() needs { Syscall } {
+    let status = Syscall.call(kernel.abi.EXEC, 0, 0) & 0xffff
+    if status != 0 { show_status(status); return }
+    let last = 10u64
+    for i in 0..4096u64 {
+        let byte = Syscall.call(kernel.abi.OUTPUT, i, 0)
+        if byte == kernel.abi.EOF { break }
+        let safe = if byte == 10 || (byte >= 32 && byte < 127) { byte } else { 63u64 }
+        let _ = Syscall.call(kernel.abi.WRITE, safe, 0)
+        last = safe
+    }
+    if last != 10 { write("\n") }
+}
+
 priv fn list_files(files: Files) needs { Syscall } {
     let empty = true
     for item in files.items {
@@ -103,6 +131,7 @@ priv fn command(mut files: Files, line: [u8]) -> bool needs { Syscall } {
     if same(line, "halt") { return false }
     if same(line, "help") {
         write("ps           list tasks\n")
+        write("app          run the loaded ELF\n")
         write("run          start a prime search\n")
         write("kill PID     stop a worker\n")
         write("mem          free 4 KiB pages\n")
@@ -115,7 +144,8 @@ priv fn command(mut files: Files, line: [u8]) -> bool needs { Syscall } {
         write("cat F        read a file\n")
         write("rm F         remove a file\n")
         write("halt         power off\n")
-    } else if same(line, "ls") { list_files(files) }
+    } else if same(line, "app") { launch() }
+    else if same(line, "ls") { list_files(files) }
     else if same(name, "write") { save_file(mut files, args) }
     else if same(name, "cat") {
         if lookup(files, args) is .Some(i) {

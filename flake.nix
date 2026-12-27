@@ -116,6 +116,21 @@
             mkdir -p "$out"
             cp build/kernel.elf build/user.elf "$out/"
           '';
+          sdk = source [
+            ./sdk
+            ./runtime.S
+            ./src/abi.blood
+            ./examples/hello.blood
+            ./examples/upper.blood
+            ./build-apps.sh
+          ];
+          samples = pkgs.runCommand "bloodos-apps" { nativeBuildInputs = tools; } ''
+            ${setup}
+            cp -R ${sdk}/. .
+            sh build-apps.sh
+            mkdir -p "$out"
+            cp build/*.elf "$out/"
+          '';
           machine = pkgs.runCommand "bloodos-machine" { nativeBuildInputs = [ rust ]; } ''
             cp -R ${./machine} machine
             sh machine/build.sh
@@ -160,7 +175,7 @@
         {
           packages = {
             default = launch;
-            inherit image web;
+            inherit image samples web;
           };
           apps.web = {
             type = "app";
@@ -193,6 +208,7 @@
                 }/. .
                 mkdir -p build
                 cp ${image}/kernel.elf ${machine}/machine.wasm build/
+                cp ${samples}/*.elf build/
                 cp ${outputs.${system}.checks.guest}/{input.bin,serial.log} build/
                 sh test/machine.sh
                 test -s ${web}/bloodos.html

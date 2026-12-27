@@ -9,7 +9,7 @@ SECTIONS {
     .bss (NOLOAD) : {
         *(.bss .bss.*) *(COMMON)
         . = ALIGN(16);
-        . += 0x10000;
+        . += 0x20000;
         stack_top = .;
     }
     ASSERT(stack_top < 0x40200000, "Kernel overlaps user image")

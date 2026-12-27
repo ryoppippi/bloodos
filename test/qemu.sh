@@ -16,6 +16,7 @@ EXPECTED
     printf 'blood> x\b \bhelp\n'
     cat <<'EXPECTED'
 ps           list tasks
+app          run the loaded ELF
 run          start a prime search
 kill PID     stop a worker
 mem          free 4 KiB pages

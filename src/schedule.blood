@@ -8,13 +8,24 @@ priv fn spawn(mut state: System, kind: u64) -> u64 needs { Mmu } {
     pid
 }
 
-priv fn syscall(mut state: System, slot: u64) -> u64 needs { Cpu, Mmio, Mmu } {
+priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs { Cpu, Mmio, Mmu } {
     let op = state.tasks[slot].context.x[0]
     let arg = state.tasks[slot].context.x[1]
     let extra = state.tasks[slot].context.x[2]
     let pid = state.tasks[slot].pid
-    if op == kernel.abi.FREE_PAGES { return free_pages(state.frames) }
     if op == kernel.abi.UPTIME_MS { return Cpu.now() / (Cpu.timer_hz() / 1000) }
+    if state.tasks[slot].kind == kernel.abi.APP {
+        return app_io(mut session, mut state.tasks[slot], op, arg)
+    }
+    if pid == 1 {
+        if op == kernel.abi.BATCH { return session.boot.flags & 1 }
+        if op == kernel.abi.EXEC { return execute(mut state, mut session) }
+        if op == kernel.abi.OUTPUT {
+            if arg >= session.output.size { return kernel.abi.EOF }
+            return session.output.data[arg].to_u64()
+        }
+    }
+    if op == kernel.abi.FREE_PAGES { return free_pages(state.frames) }
     if op == kernel.abi.PROCESS { return inspect(state, arg, extra) }
     if op == kernel.abi.SPAWN && pid == 1 && arg == kernel.abi.PRIMES {
         return spawn(mut state, arg)
@@ -46,7 +57,7 @@ priv fn syscall(mut state: System, slot: u64) -> u64 needs { Cpu, Mmio, Mmu } {
     0
 }
 
-priv fn run(mut state: System, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
+priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
     let cursor = 0u64
     while true {
         if state.tasks[0].wait is .Input && read_input() is .Some(byte) {
@@ -59,6 +70,15 @@ priv fn run(mut state: System, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
             continue
         }
         let pid = state.tasks[slot].pid
+        let app = state.tasks[slot].kind == kernel.abi.APP
+        if app {
+            if state.tasks[slot].quanta >= 1024 || state.tasks[slot].idle_slices >= 64 {
+                if !reap(mut state, pid, kernel.abi.TIMEOUT) { return false }
+                cursor = slot + 1
+                continue
+            }
+            state.tasks[slot].idle_slices += 1
+        }
         state.tasks[slot].quanta += 1
         let root = state.tasks[slot].space.pages[0]
         let deadline = Cpu.now() + ticks
@@ -69,18 +89,30 @@ priv fn run(mut state: System, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
                 .Timer => break
                 .UnexpectedIrq => return false
                 .Fault(esr) => {
-                    let status = if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
+                    let status = if app { kernel.abi.FAULTED }
+                        else if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
                     if !reap(mut state, pid, status) { return false }
                     break
                 }
                 .Call => {
                     let op = state.tasks[slot].context.x[0]
                     if op == kernel.abi.EXIT {
-                        if pid == 1 { return state.tasks[slot].context.x[1] == 0 }
-                        if !reap(mut state, pid, 0) { return false }
+                        let code = state.tasks[slot].context.x[1]
+                        if pid == 1 {
+                            if (session.boot.flags & 1) == 0 { return code == 0 }
+                            session.status = code & 0xffff
+                            report_result(session)
+                            return true
+                        }
+                        let status = if app { code & 255 } else { 0u64 }
+                        if !reap(mut state, pid, status) { return false }
                         break
                     }
-                    let result = syscall(mut state, slot)
+                    let result = syscall(mut state, mut session, slot)
+                    if app && session.status != 0 {
+                        if !reap(mut state, pid, session.status) { return false }
+                        break
+                    }
                     state.tasks[slot].context.x[0] = result
                     if op == kernel.abi.YIELD || !(state.tasks[slot].wait is .Ready) { break }
                 }

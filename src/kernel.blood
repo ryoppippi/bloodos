@@ -138,6 +138,12 @@ pub fn start() needs { Cpu, Mmio, Mmu } {
 
     let state = System { frames: move frames }
     if spawn(mut state, kernel.abi.SHELL) != 1 || spawn(mut state, kernel.abi.ECHO) != 2 { return }
-    let ok = run(mut state, ticks)
+    let .Some(boot) = boot_data() else { write("Invalid boot record.\n"); return }
+    let session = Session { boot }
+    if boot.input_size != 0 {
+        Mmu.read(mut session.input.data[..boot.input_size], BOOT_INPUT)
+        session.input.size = boot.input_size
+    }
+    let ok = run(mut state, mut session, ticks)
     if shutdown(mut state) && ok { write("PASS\n") } else { write("FAIL\n") }
 }

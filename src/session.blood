@@ -1,0 +1,75 @@
+namespace kernel
+
+priv struct Bytes {
+    data: [u8; 4096] = [0; 4096]
+    size: u64 = 0
+    cursor: u64 = 0
+}
+
+priv struct Session {
+    boot: Boot
+    input: Bytes = Bytes {}
+    output: Bytes = Bytes {}
+    status: u64 = 0
+}
+
+priv fn next_byte(mut input: Bytes) -> u64 {
+    if input.cursor >= input.size { return kernel.abi.EOF }
+    let value = input.data[input.cursor]
+    input.cursor += 1
+    value.to_u64()
+}
+
+priv fn append_byte(mut output: Bytes, byte: u64) -> bool {
+    if byte > 255 || output.size == output.data.len() { return false }
+    output.data[output.size] = byte.to_u8()
+    output.size += 1
+    true
+}
+
+priv fn hex_byte(byte: u8) needs { Mmio } {
+    let hex: [u8] = "0123456789abcdef"
+    put(hex[(byte >> 4).to_u64()])
+    put(hex[(byte & 15).to_u64()])
+}
+
+priv fn report_result(session: Session) needs { Mmio } {
+    put(30)
+    put('R')
+    hex_byte((session.status >> 8).to_u8())
+    hex_byte((session.status & 255).to_u8())
+    for byte in session.output.data[..session.output.size] { hex_byte(byte) }
+    put(31)
+    put('\n')
+}
+
+priv fn execute(mut state: System, mut session: Session) -> u64 needs { Mmu } {
+    session.status = 0
+    session.output.size = 0
+    session.input.cursor = 0
+    let size = session.boot.elf_size
+    if size == 0 { return kernel.abi.NO_APP }
+    let .Some(image) = application(size) else { return kernel.abi.BAD_IMAGE }
+    let pid = claim_image(mut state, kernel.abi.APP, image.pages)
+    let .Some(slot) = locate(state, pid) else { return kernel.abi.NO_SPACE }
+    map_program(state.tasks[slot].space, image)
+    state.tasks[slot].context.pc = image.entry
+    state.tasks[0].wait = .Child(pid)
+    0
+}
+
+priv fn app_io(mut session: Session, mut task: Task, op: u64, arg: u64) -> u64 {
+    if op == kernel.abi.READ {
+        let byte = next_byte(mut session.input)
+        if byte != kernel.abi.EOF { task.idle_slices = 0 }
+        return byte
+    }
+    if op == kernel.abi.WRITE && arg < 256 {
+        if append_byte(mut session.output, arg) {
+            task.idle_slices = 0
+            return 1
+        }
+        session.status = kernel.abi.OVERFLOW
+    }
+    0
+}
