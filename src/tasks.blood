@@ -1,7 +1,7 @@
 namespace kernel
 
 @derive(Copy)
-priv enum Wait { Ready, Input, Message }
+priv enum Wait { Ready, Input, Message, Child(u64) }
 
 priv struct Task {
     messages: Mailbox = Mailbox {}
@@ -70,6 +70,14 @@ priv fn inspect(state: System, slot: u64, field: u64) -> u64 {
 }
 
 priv fn kill(mut state: System, caller: u64, target: u64) -> bool {
-    if caller != 1 || target <= 2 { return false }
-    remove(mut state, target)
+    caller == 1 && reap(mut state, target, 0)
+}
+
+priv fn reap(mut state: System, pid: u64, status: u64) -> bool {
+    if pid <= 2 || !remove(mut state, pid) { return false }
+    if state.tasks[0].wait is .Child(child) && child == pid {
+        state.tasks[0].context.x[0] = (pid << 32) | status
+        state.tasks[0].wait = .Ready
+    }
+    true
 }

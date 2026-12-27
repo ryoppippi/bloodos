@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-printf 'help\recho hellp\177o\r\nipc\ripc 4294967295\rmem\rrun\rmem\rkill 2\rkill 3\rmem\rhalt\r' > build/input.bin
+printf 'help\recho hellp\177o\r\nipc\ripc 4294967295\rmem\rrun\rmem\rkill 2\rfault\rmem\rkill 3\rmem\rhalt\r' > build/input.bin
 timeout 10 ./qemu.sh build/kernel.elf -d int -D build/irq.log < build/input.bin > build/serial.log
 cat build/serial.log
 {
@@ -15,6 +15,7 @@ run          start a prime search
 kill PID     stop a worker
 mem          free 4 KiB pages
 ipc [N]      ask PID 2 to echo N
+fault        test a kernel read
 uptime       guest clock
 echo TEXT    print a line
 halt         power off
@@ -34,6 +35,10 @@ blood> mem
 43/64 pages free (4 KiB each)
 blood> kill 2
 Protected process.
+blood> fault
+PID 4 stopped. Kernel read denied.
+blood> mem
+43/64 pages free (4 KiB each)
 blood> kill 3
 Stopped PID 3
 blood> mem
@@ -49,7 +54,7 @@ awk '
     /from EL0 to EL1/ { returns++ }
     /Exception return from AArch64 EL1 to AArch64 EL0/ { runs++ }
     END {
-        if (irqs < 6 || calls < 100 || aborts != 1 || returns != irqs + calls + aborts || runs != returns) {
+        if (irqs < 6 || calls < 100 || aborts != 2 || returns != irqs + calls + aborts || runs != returns) {
             print "Unexpected exception trace. See build/irq.log" > "/dev/stderr"
             exit 1
         }

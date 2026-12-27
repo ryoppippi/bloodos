@@ -15,7 +15,7 @@ power_off:
     b 1b
 .ltorg
 
-.global mmio_read, mmio_write, timer_hz, timer_stop, timer_now, idle
+.global mmio_read, mmio_write, timer_hz, timer_stop, timer_now, idle, fault_address
 mmio_read:
     ldr w0, [x0]
     dmb sy
@@ -30,6 +30,9 @@ timer_hz:
 timer_now:
     isb
     mrs x0, cntpct_el0
+    ret
+fault_address:
+    mrs x0, far_el1
     ret
 idle:
     dsb sy

@@ -43,6 +43,8 @@ async function run() {
     await log.getByText(/\d+ ms of guest time/).waitFor()
     await page.locator('[data-command=mem]').click()
     await output('43/64 pages free (4 KiB each)')
+    await enter('fault')
+    await output('PID 4 stopped. Kernel read denied.')
     await page.screenshot({ path: 'build/active.png' })
     await page.locator('#pause').click()
     await state('paused')

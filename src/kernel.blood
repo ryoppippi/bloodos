@@ -14,6 +14,7 @@ priv struct Context {
 }
 
 priv extern service Cpu {
+    fn fault_address() -> u64 = "fault_address"
     fn idle() = "idle"
     fn now() -> u64 = "timer_now"
     fn timer_hz() -> u64 = "timer_hz"
@@ -21,6 +22,7 @@ priv extern service Cpu {
     fn run_task(mut context: Context, ticks: u64) -> u64 = "run_task"
 }
 
+priv const KERNEL_ENTRY: u64 = 0x40080000
 priv const UART: u64 = 0x09000000
 priv const GICD: u64 = 0x08000000
 priv const GICC: u64 = 0x08010000
@@ -64,7 +66,17 @@ priv fn idle_until_input() needs { Cpu, Mmio } {
 }
 
 @derive(Copy)
-priv enum Event { Timer, Call, Fault(u64) }
+priv enum Event { Timer, Call, Fault(u64), UnexpectedIrq }
+
+priv fn denied(esr: u64, address: u64) -> bool {
+    (esr >> 26) == 0x24 && (esr & 0x7f) == 15 && address == KERNEL_ENTRY
+}
+
+priv fn probe_context() -> Context {
+    let task = Context { pc: USER_IMAGE + 8, sp: STACK_TOP }
+    task.x[0] = KERNEL_ENTRY
+    task
+}
 
 priv fn resume(mut context: Context, root: u64, ticks: u64) -> Event needs { Cpu, Mmio, Mmu } {
     Mmu.activate(root)
@@ -73,7 +85,7 @@ priv fn resume(mut context: Context, root: u64, ticks: u64) -> Event needs { Cpu
     if reason == 0x100000000 {
         let ack = Mmio.read(GICC + 0x0c)
         Cpu.stop_timer()
-        if (ack & 0x3ff) != TIMER_IRQ { return .Fault(0) }
+        if (ack & 0x3ff) != TIMER_IRQ { return .UnexpectedIrq }
         Mmio.write(GICC + 0x10, ack)
         return .Timer
     }
@@ -112,10 +124,14 @@ pub fn start() needs { Cpu, Mmio, Mmu } {
         }
     }
     put('\n')
-    let probe = Context { pc: USER_IMAGE + 8, sp: STACK_TOP }
-    probe.x[0] = 0x40080000
-    let .Fault(esr) = resume(mut probe, right.pages[0], ticks) else { return }
-    if (esr >> 26) != 0x24 || (esr & 63) != 15 { return }
+    let probe = probe_context()
+    while true {
+        let event = resume(mut probe, right.pages[0], ticks)
+        if event is .Timer { continue }
+        let .Fault(esr) = event else { return }
+        if !denied(esr, Cpu.fault_address()) { return }
+        break
+    }
     write("EL0 kernel read denied\n")
     release(mut frames, move right)
     release(mut frames, move left)

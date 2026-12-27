@@ -58,3 +58,30 @@ test "only the console can terminate workers and system services are protected" 
     assert inspect(state, 2, kernel.abi.PID) == 0
     assert shutdown(mut state)
 }
+
+test "a user fault releases only the child and wakes its waiting parent" {
+    let state = System {}
+    let shell = claim(mut state, kernel.abi.SHELL)
+    let echo = claim(mut state, kernel.abi.ECHO)
+    let child = claim(mut state, kernel.abi.PROBE)
+    let worker = claim(mut state, kernel.abi.PRIMES)
+    state.tasks[0].wait = .Child(child)
+    assert !reap(mut state, shell, 1)
+    assert !reap(mut state, echo, 1)
+    assert reap(mut state, worker, 1)
+    assert state.tasks[0].wait is .Child(_)
+    assert reap(mut state, child, 1)
+    assert state.tasks[0].wait is .Ready
+    assert state.tasks[0].context.x[0] == ((child << 32) | 1)
+    assert free_pages(state.frames) == 50
+    assert !reap(mut state, child, 1)
+    assert shutdown(mut state)
+}
+
+test "the probe accepts only a user read permission fault at the kernel entry" {
+    assert denied(0x9200000f, 0x40080000)
+    assert !denied(0x9200004f, 0x40080000)
+    assert !denied(0x9200000f, 0x40081000)
+    assert !denied(0x92000007, 0x40080000)
+    assert !denied(0x9600000f, 0x40080000)
+}

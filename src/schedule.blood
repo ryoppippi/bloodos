@@ -3,6 +3,7 @@ namespace kernel
 priv fn spawn(mut state: System, kind: u64) -> u64 needs { Mmu } {
     let pid = claim(mut state, kind)
     let .Some(slot) = locate(state, pid) else { return 0 }
+    if kind == kernel.abi.PROBE { state.tasks[slot].context = probe_context() }
     map_user(state.tasks[slot].space)
     pid
 }
@@ -17,6 +18,11 @@ priv fn syscall(mut state: System, slot: u64) -> u64 needs { Cpu, Mmio, Mmu } {
     if op == kernel.abi.PROCESS { return inspect(state, arg, extra) }
     if op == kernel.abi.SPAWN && pid == 1 && arg == kernel.abi.PRIMES {
         return spawn(mut state, arg)
+    }
+    if op == kernel.abi.TEST_ACCESS && pid == 1 {
+        let child = spawn(mut state, kernel.abi.PROBE)
+        if child != 0 { state.tasks[slot].wait = .Child(child) }
+        return 0
     }
     if op == kernel.abi.KILL && kill(mut state, pid, arg) { return 1 }
     if op == kernel.abi.REPORT {
@@ -61,12 +67,17 @@ priv fn run(mut state: System, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
             if now >= deadline { break }
             match resume(mut state.tasks[slot].context, root, deadline - now) {
                 .Timer => break
-                .Fault(_) => return false
+                .UnexpectedIrq => return false
+                .Fault(esr) => {
+                    let status = if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
+                    if !reap(mut state, pid, status) { return false }
+                    break
+                }
                 .Call => {
                     let op = state.tasks[slot].context.x[0]
                     if op == kernel.abi.EXIT {
                         if pid == 1 { return state.tasks[slot].context.x[1] == 0 }
-                        let _ = remove(mut state, pid)
+                        if !reap(mut state, pid, 0) { return false }
                         break
                     }
                     let result = syscall(mut state, slot)
