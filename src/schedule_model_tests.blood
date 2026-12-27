@@ -45,10 +45,21 @@ impl verify.Model<Rotation, bool> for RoundRobin {
     }
 }
 
+impl verify.Temporal<Rotation, bool, u64, u64> for RoundRobin {
+    fn holds(_m: Self, slot: u64, s: Rotation) -> bool { s.cursor == slot + 1 }
+
+    fn properties(_m: Self, mut props: Vec<verify.Property<u64>>, mut _fair: Vec<verify.Fairness<u64>>) {
+        props.push(.AlwaysEventually { pred: 2 })
+        props.push(.AlwaysEventually { pred: 7 })
+    }
+}
+
+@tag("verify")
 test "a worker runs within three dispatches under any input sequence" {
     let spec = verify.spec<RoundRobin, Rotation, bool>(RoundRobin {})
     let graph = spec.explore(.{ max_states: .Some(16) })
-    assert graph.states_len() == 5
+    assert graph.is_exhausted() && graph.states_len() == 5
+    spec.liveness(graph, .{})
     let mutant = verify.spec<RoundRobin, Rotation, bool>(RoundRobin { reset_cursor: true })
     let result = mutant.try_explore(.{ max_states: .Some(16) })
     verify.breaks("restart at slot zero", result.verdict, .{}).assert_caught()

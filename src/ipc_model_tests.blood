@@ -115,10 +115,11 @@ impl verify.Sut<Stream, MailAction> for Endpoint {
     }
 }
 
+@tag("verify")
 test "numbered packets arrive in order and never cross a worker replacement" {
     let spec = verify.spec<Delivery, Stream, MailAction>(Delivery {})
     let graph = spec.explore(.{ max_states: .Some(128) })
     let endpoint = Endpoint {}
     spec.conform(graph, mut endpoint, .{})
-    assert graph.states_len() == 83
+    assert graph.is_exhausted() && graph.states_len() == 83
 }

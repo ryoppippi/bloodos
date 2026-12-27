@@ -81,10 +81,11 @@ impl verify.Sut<Population, u64> for TaskTable {
     }
 }
 
+@tag("verify")
 test "claim and reap agree with a set of live PIDs and a page budget" {
     let spec = verify.spec<Lifecycle, Population, u64>(Lifecycle {})
     let graph = spec.explore(.{ max_states: .Some(40) })
     let table = TaskTable {}
     spec.conform(graph, mut table, .{})
-    assert graph.states_len() == 25
+    assert graph.is_exhausted() && graph.states_len() == 25
 }

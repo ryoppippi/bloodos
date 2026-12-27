@@ -68,6 +68,7 @@ impl verify.Model<PoolCase, u64> for PageBudget {
     }
 }
 
+@tag("verify")
 test "all pool occupancies preserve their neighbours across allocation and release" {
     let spec = verify.spec<PageBudget, PoolCase, u64>(PageBudget {})
     let graph = spec.explore(.{ max_states: .Some(80) })
