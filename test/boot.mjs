@@ -71,6 +71,21 @@ test('the import-free console preserves edits and partial rows across packet bou
   assert.deepEqual(receive('ok'), { text: 'ok', column: 2 })
 })
 
+test('snapshot identifiers round-trip the entire non-zero unsigned range', () => {
+  const ui = createFrontend(new WebAssembly.Module(readFileSync('build/frontend.wasm')))
+  for (const id of [1, 0x7fffffff, 0x80000000, 0xffffffff]) {
+    const request = ui.snapshotRequest(id)
+    assert.equal(request[0], 30)
+    const frame = new Uint8Array(13)
+    frame.set(request.subarray(1))
+    assert.equal(ui.snapshotId(frame), id)
+  }
+  assert.throws(() => ui.snapshotId(new Uint8Array(13)), /Unexpected/)
+  for (const invalid of [-1, 0, 1.5, 0x100000001, '5']) {
+    assert.throws(() => ui.snapshotRequest(invalid), /Reboot/)
+  }
+})
+
 test('independent readers and successive boot records cannot leak data to one another', () => {
   const frames = []
   const a = serialReader(assert.fail, (tag, bytes) => frames.push([tag, ...bytes]))

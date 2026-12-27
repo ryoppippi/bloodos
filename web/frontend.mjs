@@ -107,7 +107,7 @@ export function createFrontend(module) {
   }
 
   function snapshotRequest(id) {
-    const n = core.snapshot_request(id, outgoing, 5)
+    const n = (id >>> 0) === id ? core.snapshot_request(id, outgoing, 5) : 0
     if (!n) throw new Error('Reboot before exporting more files.')
     return memory.slice(outgoing, outgoing + n)
   }
@@ -115,7 +115,7 @@ export function createFrontend(module) {
   function snapshotId(bytes) {
     if (bytes.length > 8196) throw new Error('Unexpected serial frame.')
     memory.set(bytes, snapshot)
-    const id = core.snapshot_id(snapshot, bytes.length)
+    const id = core.snapshot_id(snapshot, bytes.length) >>> 0
     if (!id) throw new Error('Unexpected serial frame.')
     return id
   }

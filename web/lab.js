@@ -81,7 +81,6 @@ function installLab(examples) {
 
   function readSnapshot() {
     return new Promise((resolve, reject) => {
-      if (sequence === 0xffffffff) throw new Error('Reboot before exporting more files.')
       const id = sequence + 1
       const request = frontend.snapshotRequest(id)
       if (capture || paused || stopped() || !send(request)) {
