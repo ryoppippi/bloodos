@@ -51,6 +51,17 @@ Ignoring a partial boot record, reading the newest byte first, making writable d
 the entire pool on release, deleting a file on overflow, granting Input
 without authorisation and copying one byte into a zero tail must all be caught.
 
+### A failure the model catches
+
+Suppose file `a` holds one byte. Appending 512 bytes must return
+`.TooLong` and preserve the original byte. In a temporary copy we
+cleared the file size on this error path. `blood check` accepted the
+code. Running `blood test --engine vm -k 'RAM files preserve atomic edits'`
+reported `conform.drift` on `append 512 bytes`, as did the native engine.
+The [file model](../src/files_model_tests.blood) compares the resulting
+directory as well as the return value. Its permanent negative case
+deletes the file on overflow and requires the checker to catch that error.
+
 ## Effects and ownership
 
 The SDK's `Input`, `Output`, `Clock` and `Schedule` services narrow the powers
@@ -78,6 +89,13 @@ boot record, built-in image and stack guard, two counter reads and WFI.
 Each must fault while free-page reporting and IPC remain available. The
 [exception fixture](../machine/exceptions.S) separately checks the
 syndromes and return addresses for selected faults.
+
+The [CLI tests](../test/cli.mjs) compile one Blood app per service with only
+that effect declared. For each app they try all 16 grant lists through
+`--allow` on both boards. In 64 runs the app must return its own exit
+code and expected bytes. In the other 64 it must fail with the name of
+the withheld service and no output. This exercises the path from the
+command line and boot record to the compiled dispatcher.
 
 A longer [CLI test](../test/cli.mjs) compares complete transcripts and saved directories on both machines. It cycles through all eight names three times. Each round runs four pipelines, refuses a file overflow, checks IPC and stops a process on a denied read. All 50 spare pages must return each time.
 

@@ -124,6 +124,33 @@ test('the caller can withhold a service independently of the source effects', ()
   assert.match(fail(['shell', '--allow', 'Input', '--allow', 'Output', 'build/upper.elf']), /once/)
 })
 
+test('each SDK service follows all 16 boot policies on both boards', t => {
+  const tmp = mkdtempSync(join(tmpdir(), 'bloodos-policies-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const cases = [
+    ['Input', 'if read_byte() is .Some(b) { b } else { 255 }', 65, ''],
+    ['Output', 'if write_byte(66) { 23 } else { 1 }', 23, 'B'],
+    ['Clock', 'let _ = uptime_ms()\n    17', 17, ''],
+    ['Schedule', 'yield_now()\n    47', 47, ''],
+  ]
+  const services = cases.map(([name]) => name)
+  for (const [name, body, code, output] of cases) {
+    const elf = name + '.elf'
+    writeFileSync(join(tmp, name + '.blood'), 'pub fn app() -> u8 needs { ' + name + ' } {\n    ' + body + '\n}\n')
+    invoke(['build', name + '.blood', '-o', elf], '', tmp)
+    for (let mask = 0; mask < 16; mask++) {
+      const allowed = services.filter((_, i) => mask & (1 << i))
+      const ok = allowed.includes(name)
+      for (const mode of [[], ['--wasm']]) {
+        const args = ['run', ...mode, '--allow', allowed.join(',') || 'none', elf]
+        const { stdout, stderr } = invoke(args, 'A', tmp, ok ? code : 1)
+        assert.equal(stdout.toString(), ok ? output : '', args.join(' '))
+        assert.equal(stderr.toString(), ok ? '' : 'bloodos: ' + name + ' denied\n', args.join(' '))
+      }
+    }
+  }
+})
+
 test('a missing shell fails promptly and removes the private boot record', t => {
   const tmp = mkdtempSync(join(tmpdir(), 'bloodos-missing-sh-'))
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
