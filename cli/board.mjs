@@ -1,25 +1,22 @@
 import { once } from 'node:events'
-import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootRecord, demoCommands, serialReader } from '../web/boot.mjs'
 import { createMachine } from '../web/vm.mjs'
+import { withWorkspace } from './workspace.mjs'
 
 const root = join(import.meta.dirname, '..')
 const kernel = join(root, 'build/kernel.elf')
 
-export async function withBoot(record, launch) {
-  const dir = mkdtempSync(join(tmpdir(), 'bloodos-'))
-  try {
+function withBoot(record, launch) {
+  return withWorkspace('bloodos-', (dir, start) => {
     writeFileSync(join(dir, 'boot.bin'), record, { mode: 0o600 })
     // Use a fixed relative name. Commas in a host path delimit QEMU options.
-    return await launch(join(root, 'qemu.sh'), [kernel, '-device',
-      'loader,file=boot.bin,force-raw=on,addr=0x41000000'], dir)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+    const args = [join(root, 'qemu.sh'), kernel, '-device',
+      'loader,file=boot.bin,force-raw=on,addr=0x41000000']
+    return launch(options => start(args, options))
+  })
 }
 
 // Clear any unterminated command before delivering Ctrl+D on a closed pipe.
@@ -44,16 +41,16 @@ export async function runShell(options, wasm) {
   }
   const record = bootRecord(options)
   if (wasm) await interactiveMachine(record, reader.push, flush)
-  else await withBoot(record, (script, args, cwd) => interactiveQemu(script, args, cwd, reader.push, flush))
+  else await withBoot(record, start => interactiveQemu(start, reader.push, flush))
   reader.end()
   if (tail !== '\nPASS\n' || (options.save && !data)) throw new Error('Guest did not shut down cleanly')
   return data
 }
 
-async function interactiveQemu(script, args, cwd, write, flush) {
+async function interactiveQemu(start, write, flush) {
   const { stdin } = process
-  const child = spawn('sh', [script, ...args], {
-    cwd, stdio: [stdin.isTTY ? 'inherit' : 'pipe', 'pipe', 'inherit'],
+  const { child } = start({
+    stdio: [stdin.isTTY ? 'inherit' : 'pipe', 'pipe', 'inherit'],
   })
   const finish = () => child.stdin.end(eof)
   async function forward() {
@@ -78,7 +75,6 @@ async function interactiveQemu(script, args, cwd, write, flush) {
       stdin.unpipe(child.stdin)
       stdin.pause()
     }
-    if (child.exitCode === null && child.signalCode === null) child.kill()
   }
 }
 
@@ -133,11 +129,35 @@ async function interactiveMachine(record, write, flush) {
   }
 }
 
-function qemu(script, args, cwd, input = '') {
-  const child = spawnSync('sh', [script, ...args], { cwd, input, timeout: 15000, maxBuffer: 32768 })
-  if (child.error) throw child.error
-  if (child.status !== 0) throw new Error(child.stderr.toString().trim() || 'QEMU stopped unexpectedly')
-  return child.stdout
+async function qemu(start, input = '') {
+  const { child, stop } = start()
+  let failure
+  function collect(stream) {
+    const chunks = []
+    let size = 0
+    stream.on('data', chunk => {
+      if (failure) return
+      size += chunk.length
+      if (size > 32768) {
+        failure = new Error('Guest result too large')
+        stop()
+      } else chunks.push(chunk)
+    })
+    return () => Buffer.concat(chunks)
+  }
+  const output = collect(child.stdout)
+  const errors = collect(child.stderr)
+  child.stdin.on('error', error => { if (error.code !== 'EPIPE') { failure = error; stop() } })
+  child.stdin.end(input)
+  const timer = setTimeout(() => { failure = new Error('QEMU time limit reached'); stop() }, 15000)
+  try {
+    const [code] = await once(child, 'close')
+    if (failure) throw failure
+    if (code !== 0) throw new Error(errors().toString().trim() || 'QEMU stopped unexpectedly')
+    return output()
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function emulate(record, keys = []) {
@@ -187,7 +207,7 @@ export async function demo() {
   const program = readFileSync(join(root, 'build/mandelbrot.elf'))
   const record = bootRecord({ program })
   const keys = Buffer.from(demoCommands() + '\rhalt\r')
-  const reference = await withBoot(record, (script, args, cwd) => qemu(script, args, cwd, keys))
+  const reference = await withBoot(record, start => qemu(start, keys))
   const output = emulate(record, keys)
   if (!output.equals(reference)) throw new Error('The two serial transcripts differ')
   const log = output.toString('ascii')

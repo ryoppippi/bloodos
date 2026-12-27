@@ -1,5 +1,7 @@
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -121,3 +123,45 @@ test('the caller can withhold a service independently of the source effects', ()
   assert.match(fail(['demo', '--allow', 'Input']), /bloodos demo/)
   assert.match(fail(['shell', '--allow', 'Input', '--allow', 'Output', 'build/upper.elf']), /once/)
 })
+
+for (const [command, args, signal, exit] of [
+  ['blood', ['build', 'test.blood', '-o', 'app.elf'], 'SIGTERM', 143],
+  ['qemu-system-aarch64', ['shell'], 'SIGINT', 130],
+  ['qemu-system-aarch64', ['demo'], 'SIGHUP', 129],
+]) {
+  test('interrupting ' + args[0] + ' stops its child and removes private inputs', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'bloodos-interrupt-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const ready = join(dir, 'ready')
+    const stub = [
+      '#!' + process.execPath,
+      "const fs = require('node:fs')",
+      args[0] === 'shell' ? "process.stdout.write('x'.repeat(2 * 1024 * 1024))" : '',
+      "fs.writeFileSync(" + JSON.stringify(ready) + ", String(process.pid))",
+      'setTimeout(() => process.exit(1), 10000)',
+    ]
+    writeFileSync(join(dir, command), stub.join('\n'), { mode: 0o700 })
+    writeFileSync(join(dir, 'test.blood'), 'private source')
+    const child = spawn(process.execPath, [cli, ...args], {
+      cwd: dir, env: { ...process.env, TMPDIR: dir, PATH: dir + ':' + process.env.PATH },
+    })
+    const closed = once(child, 'close', { signal: AbortSignal.timeout(8000) })
+    try {
+      const deadline = Date.now() + 5000
+      while (!existsSync(ready) || !readFileSync(ready).length) {
+        assert.ok(child.exitCode === null && Date.now() < deadline, 'worker did not start')
+        await delay(10)
+      }
+      const pid = Number(readFileSync(ready, 'utf8'))
+      if (args[0] === 'shell' && !child.stdout.readableLength) {
+        await once(child.stdout, 'readable', { signal: AbortSignal.timeout(2000) })
+      }
+      child.kill(signal)
+      assert.deepEqual(await closed, [exit, null])
+      assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('bloodos-')), [])
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    }
+  })
+}

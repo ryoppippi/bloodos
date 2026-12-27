@@ -7,6 +7,7 @@ import { demo, runApp, runShell } from './board.mjs'
 import { compile, programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
 import { createLab } from './lab.mjs'
+import { handleSignals } from './workspace.mjs'
 
 const usage = `BloodOS • one ARM64 guest, two machines
 
@@ -120,6 +121,7 @@ async function main() {
   process.exitCode = status
 }
 
+handleSignals()
 main().catch(error => {
   console.error('bloodos: ' + terminal(error.message))
   process.exitCode = 1

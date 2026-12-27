@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
-import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { withWorkspace } from './workspace.mjs'
 
 const sdk = join(import.meta.dirname, '../sdk/build.sh')
 
@@ -24,41 +24,28 @@ export function readBounded(path, limit) {
 }
 
 export async function compile(source) {
-  const dir = mkdtempSync(join(tmpdir(), 'bloodos-build-'))
-  try {
+  return withWorkspace('bloodos-build-', async (dir, start) => {
     writeFileSync(join(dir, 'main.blood'), source, { mode: 0o600 })
-    await new Promise((resolve, reject) => {
-      const child = spawn('sh', [sdk, 'main.blood', 'app.elf'], {
-        cwd: dir, detached: true, stdio: ['ignore', 'ignore', 'pipe'],
-        env: { PATH: process.env.PATH, TMPDIR: dir },
-      })
-      let diagnostics = ''
-      child.stderr.setEncoding('utf8')
-      child.stderr.on('data', part => {
-        if (diagnostics.length < 8192) diagnostics += part.slice(0, 8192 - diagnostics.length)
-      })
-      let expired = false
-      const timer = setTimeout(() => {
-        expired = true
-        // The SDK spawns the compiler and linker in this private process group.
-        if (child.pid) {
-          try { process.kill(-child.pid, 'SIGKILL') } catch (error) {
-            if (error.code !== 'ESRCH') reject(error)
-          }
-        }
-      }, 45000)
-      child.once('error', reject)
-      child.once('close', code => {
-        clearTimeout(timer)
-        if (expired) reject(new Error('Compiler time limit reached'))
-        else if (code !== 0) reject(new Error(diagnostics.replaceAll(dir, '<build>').trim() || 'Compilation failed'))
-        else resolve()
-      })
+    const { child, stop } = start([sdk, 'main.blood', 'app.elf'], {
+      detached: true, stdio: ['ignore', 'ignore', 'pipe'],
+      env: { PATH: process.env.PATH, TMPDIR: dir },
     })
-    return readBounded(join(dir, 'app.elf'), 131072)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+    let diagnostics = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', part => {
+      if (diagnostics.length < 8192) diagnostics += part.slice(0, 8192 - diagnostics.length)
+    })
+    let expired = false
+    const timer = setTimeout(() => { expired = true; stop() }, 45000)
+    try {
+      const [code] = await once(child, 'close')
+      if (expired) throw new Error('Compiler time limit reached')
+      if (code !== 0) throw new Error(diagnostics.replaceAll(dir, '<build>').trim() || 'Compilation failed')
+      return readBounded(join(dir, 'app.elf'), 131072)
+    } finally {
+      clearTimeout(timer)
+    }
+  })
 }
 
 export async function programFrom(path) {
