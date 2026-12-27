@@ -96,16 +96,15 @@ priv fn test_machine() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fail
     run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs"])?
 }
 
-
 priv struct BrowserSuite { project: str, launcher: str, engine: str, mode: str }
 
 priv fn browser_suite(suite: BrowserSuite) needs { std.sys.Process }
     fails { std.sys.IoError, Problem } {
     if suite.mode != "lab" {
-        run_at(suite.project, ["node", "test/browser.cjs", "build/bloodos.html", suite.engine.clone()])?
+        run(["node", "${suite.project}/test/browser.cjs", "${suite.project}/build/bloodos.html", suite.engine.clone()])?
     }
     if suite.mode != "offline" {
         run_at(suite.project, ["node", "--test", "test/lab.mjs", "test/http-bridge.mjs"])?
-        run_at(suite.project, ["node", "test/browser-lab.cjs", suite.launcher.clone(), suite.engine.clone()])?
+        run(["node", "${suite.project}/test/browser-lab.cjs", suite.launcher.clone(), suite.engine.clone()])?
     }
 }
