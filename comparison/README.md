@@ -15,7 +15,7 @@ nix develop --command blood run -- compare
 nix run .#verify
 ```
 
-The [comparison](../tools/comparison.blood) extracts two commits into temporary directories. The original checkpoint supplies the Blood kernel and shared boot object. The [reference revision](https://github.com/x-ryoppippi/bloodos/tree/d655f49e09859b4246736573cdf15acc4084fe34) supplies the Rust source and its pinned Nix development shell. Only this optional experiment uses that shell. It checks the two guests' output, exception traces and unresolved symbols and saves the artefacts in `build/comparison/`. A shallow checkout needs both commits in its history.
+The [comparison](../tools/comparison.blood) extracts two commits into temporary directories. The original checkpoint supplies the Blood kernel and shared assembly. The current Blood driver rebuilds that checkpoint directly and links the original set of IR shards. The [reference revision](https://github.com/x-ryoppippi/bloodos/tree/d655f49e09859b4246736573cdf15acc4084fe34) supplies the Rust source and its pinned Nix development shell. Only this optional experiment uses that shell. It checks the two guests' output, exception traces and unresolved symbols and saves the artefacts in `build/comparison/`. A shallow checkout needs both commits in its history.
 
 ## Observed on Apple silicon
 
@@ -49,7 +49,7 @@ The [interpreter](../machine) now builds straight from Blood to `wasm32-unknown-
 
 The first port matched at 35,360 pauses across six workloads covering scheduling, the demo, binary I/O, exceptions, page permissions and HTTP. The Rust module was 33,641 bytes. The Blood module was 21,500 bytes after using checked little-endian loads in the page walker. Moving the [kernel ELF loader](../machine/src/loader.blood) out of JavaScript brought it to 23,880 bytes. That build matched the same 35,360 observations, serial streams and 201,326,592 bytes of final RAM. The [console](../frontend/src) is a separate 14,706-byte Blood module. Both modules import no functions.
 
-The harness also times the demo from the first execution slice until power-off, excluding instantiation and input setup. It alternates the order, discards three warm-up runs per engine and reports the median and range of eleven more. On an Apple silicon run of the first port, medians were 31.6 ms for Rust and 30.4 ms for Blood. The ranges overlapped. This tests one workload in Node and cannot establish a general speed advantage or equivalence for all instructions.
+The harness also times the demo from the first execution slice until power-off, excluding instantiation and input setup. It alternates the order, discards three warm-up runs per engine and reports the median and range of eleven more. For the build with the Blood loader, one Apple silicon run gave a median of 29.80 ms for Blood (26.34–33.45 ms) and 30.38 ms for Rust (26.28–32.44 ms). The ranges overlapped. This tests one workload in Node and cannot establish a general speed advantage or equivalence for all instructions.
 
 ## What helped in Blood
 

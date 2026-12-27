@@ -23,8 +23,16 @@ priv fn baseline(work: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
     let old = "$work/reference"
     let rust = "$old/comparison/kernel.rs"
     let out = "build/comparison"
-    run_at(first, ["./run.sh"])?
-    let _ = std.sys.Fs.copy_file("$first/build/kernel.elf", "$out/blood.elf")?
+    std.sys.Fs.create_dir("$first/build")?
+    // The original checkpoint linked only the app shards. An intermediate link changes AArch64 relaxation.
+    let parts = objects(.{ dir: first.clone() }, .{ build: "$first/build", name: "kernel", entry: "kernel.start" }, false)?
+    run_at(first, ["clang", "--target=aarch64-none-elf", "-c", "boot.S", "-o", "build/boot.o"])?
+    let link: Vec<str> = ["ld.lld", "--gc-sections", "-T", "$first/kernel.ld", "$first/build/boot.o"]
+    for object in parts { link.push(object.clone()) }
+    link.push("-o")
+    link.push("$out/blood.elf")
+    run(link)?
+    std.sys.write_text("$out/expected.log", "Hello from Blood!\nTimer IRQ 30: ABABAB\nPASS\n")?
     run(["rustc", "--edition=2024", "--target", "aarch64-unknown-none-softfloat", "-C", "opt-level=2",
         "-C", "panic=abort", "--emit=obj", rust.clone(), "-o", "$old/rust.o"])?
     run(["ld.lld", "--gc-sections", "-T", "$first/kernel.ld", "$first/build/boot.o", "$old/rust.o", "-o", "$out/rust.elf"])?
@@ -34,7 +42,7 @@ priv fn baseline(work: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
         let irq = "$out/$lang.irq"
         let args = timed_qemu([file.clone(), "-d", "int", "-D", irq.clone()])?
         record_qemu(log, capture(".", args)?)?
-        run(["cmp", "$first/build/serial.log", log.clone()])?
+        run(["cmp", "$out/expected.log", log.clone()])?
         let t = trace(std.sys.Fs.read_text(irq)?)
         if t != (Trace { irqs: 6, returns: 6, runs: 6 }) {
             fail Problem { message: "Unexpected trace in $irq $t" }
