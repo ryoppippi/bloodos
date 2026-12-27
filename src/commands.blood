@@ -66,6 +66,10 @@ priv fn test_access() needs { Syscall } {
 
 priv fn show_status(status: u64) needs { Syscall } {
     if status == kernel.abi.BAD_IMAGE { write("Invalid application ELF.\n") }
+    else if status == kernel.abi.NO_INPUT { write("Input denied.\n") }
+    else if status == kernel.abi.NO_OUTPUT { write("Output denied.\n") }
+    else if status == kernel.abi.NO_CLOCK { write("Clock denied.\n") }
+    else if status == kernel.abi.NO_SCHEDULE { write("Schedule denied.\n") }
     else if status == kernel.abi.MISSING { write("File not found.\n") }
     else if status == kernel.abi.BAD_NAME { write("Use 1-16 letters, digits, . - _\n") }
     else if status == kernel.abi.TOO_LONG { write("Limit is 512 bytes per file.\n") }

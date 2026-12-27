@@ -34,3 +34,15 @@ test('guest data frames round-trip every byte without becoming terminal input', 
     }, /frame/)
   }
 })
+
+test('an explicit empty grant is distinct from a legacy boot and malformed lists fail closed', () => {
+  for (let mask = 0; mask < 16; mask++) {
+    const allow = ['Input', 'Output', 'Clock', 'Schedule'].filter((name, i) => mask & (1 << i))
+    const header = Buffer.from(bootRecord({ allow }))
+    assert.equal(header.readUInt32LE(4), 8)
+    assert.equal(header.readUInt32LE(20), mask)
+  }
+  for (const allow of [['input'], ['Input', 'Input'], null, 'Clock', ['']]) {
+    assert.throws(() => bootRecord({ allow }), /Expected/)
+  }
+})

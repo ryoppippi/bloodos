@@ -1,0 +1,66 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct Request { mask: u64, op: u64 }
+
+@derive(Copy, Eq, Hash)
+priv enum AccessState { Boot, Requesting(Request) }
+
+@derive(Copy)
+priv struct AccessModel { leak_input: bool = false }
+
+priv fn expected_service(r: Request) -> AppCall {
+    if r.op == 7 { return if r.mask % 2 == 1 { .Read } else { .Refuse(267) } }
+    if r.op == 1 { return if r.mask / 2 % 2 == 1 { .Write } else { .Refuse(268) } }
+    if r.op == 9 { return if r.mask / 4 % 2 == 1 { .Time } else { .Refuse(269) } }
+    if r.op == 3 { return if r.mask / 8 % 2 == 1 { .Pause } else { .Refuse(270) } }
+    .Unknown
+}
+
+impl verify.Model<AccessState, Request> for AccessModel {
+    fn init(_m: Self, mut out: Vec<AccessState>) {
+        out.push(.Boot)
+    }
+
+    fn actions(_m: Self, s: AccessState, mut out: Vec<Request>) {
+        if !(s is .Boot) { return }
+        for mask in 0..16u64 {
+            for op in 0..27u64 { out.push(Request { mask, op }) }
+            for op in [0x100000001u64, std.u64.MAX] { out.push(Request { mask, op }) }
+        }
+    }
+
+    fn step(_m: Self, _s: AccessState, r: Request) -> Option<AccessState> {
+        .Some(.Requesting(r))
+    }
+
+    fn check(m: Self, s: AccessState, mut broken: Vec<verify.FailureId>) {
+        let .Requesting(r) = s else { return }
+        let header: [u8; 32] = [0; 32]
+        field(mut header, 0, 0x31534f42, 4)
+        field(mut header, 4, 8, 4)
+        field(mut header, 20, r.mask, 4)
+        let .Some(boot) = decode_boot(header) else {
+            broken.push(verify.FailureId.invariant("boot", .Custom("valid grant list refused")))
+            return
+        }
+        let grants = if m.leak_input { boot.grants | 1 } else { boot.grants }
+        if app_call(grants, r.op) != expected_service(r) {
+            broken.push(verify.FailureId.invariant("grant", .Custom("wrong service or denial")))
+        }
+    }
+}
+
+@tag("verify")
+test "an app receives exactly the services granted at boot" {
+    let spec = verify.spec<AccessModel, AccessState, Request>(AccessModel {})
+    let result = spec.try_explore(.{})
+    result.verdict.assert_proved()
+    assert result.space.is_exhausted()
+    assert result.space.states_len() == 465
+    assert result.space.generated_edges() == 464
+
+    let mutant = verify.spec<AccessModel, AccessState, Request>(AccessModel { leak_input: true })
+    let bad = mutant.try_explore(.{})
+    verify.breaks("unsolicited input", bad.verdict, .{ op: .Some("grant") }).assert_caught()
+}

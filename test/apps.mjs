@@ -186,3 +186,27 @@ test('the Mandelbrot set is computed identically in both guests with only Output
   assert.match(rows[9], /^\|   @{42,}/)
   assert.match(rows[8], /[#+%oO]/)
 })
+
+test('a restricted app cannot read the previous file or commit a partial pipeline', () => {
+  const record = bootRecord({ program: upper, allow: ['Output'] })
+  const log = session(record, 'write note private\rapp <note | lower >note\rcat note\r' +
+    'echo yes | upper\rmem\rhalt\r').toString()
+  assert.match(log, /Input denied\./)
+  assert.match(log, /cat note\nprivate\n/)
+  assert.match(log, /echo yes \| upper\nYES\n/)
+  assert.match(log, /\n50\/64 pages free/)
+})
+
+test('raw application calls are checked against all four withheld services before execution', () => {
+  for (const [operation, service] of [[7, 'Input'], [1, 'Output'], [9, 'Clock'], [3, 'Schedule']]) {
+    const image = instruction(0xd2800000 + operation * 32)
+    const start = Number(image.readBigUInt64LE(Number(image.readBigUInt64LE(32)) + 8))
+    const code = [0xd2800821, 0xd4000001, 0xd2800001, 0xd2800040, 0xd4000001]
+    code.forEach((word, i) => image.writeUInt32LE(word, start + 4 * (i + 1)))
+    const log = session(bootRecord({ program: image, allow: [] }), 'app\ripc 9\rhalt\r').toString()
+    assert.ok(log.includes('app\n' + service + ' denied.\n'), log)
+    assert.match(log, /PID 2 replied with 9/)
+    const ok = session(bootRecord({ program: image, allow: [service] }), 'app\rhalt\r').toString()
+    assert.match(ok, /app\n(A\n)?blood> halt\nPASS\n$/)
+  }
+})

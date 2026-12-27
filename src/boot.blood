@@ -15,19 +15,24 @@ priv struct Boot {
     elf_size: u64 = 0
     input_size: u64 = 0
     files_size: u64 = 0
+    grants: u64 = 15
 }
 
 priv fn decode_boot(header: [u8]) -> Option<Boot> {
     if header.len() != 32 { return .None }
     if little(header, 0, 4) == 0 { return .Some(Boot {}) }
     if little(header, 0, 4) != 0x31534f42 { return .None }
+    let flags = little(header, 4, 4)
+    let mask = little(header, 20, 4)
+    if flags > 15 || mask > 15 || ((flags & 8) == 0 && mask != 0) { return .None }
     let boot = Boot {
-        flags: little(header, 4, 4)
+        flags
+        grants: if (flags & 8) == 0 { 15u64 } else { mask }
         elf_size: little(header, 8, 4)
         input_size: little(header, 12, 4)
         files_size: little(header, 16, 4)
     }
-    if boot.flags > 7 || boot.elf_size > MAX_ELF || boot.input_size > 4096 ||
+    if boot.elf_size > MAX_ELF || boot.input_size > 4096 ||
         boot.files_size > MAX_ARCHIVE { return .None }
     .Some(boot)
 }

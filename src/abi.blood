@@ -63,6 +63,10 @@ pub const BAD_NAME: u64 = 263
 pub const FULL: u64 = 264
 pub const TOO_LONG: u64 = 265
 pub const BAD_PIPE: u64 = 266
+pub const NO_INPUT: u64 = 267
+pub const NO_OUTPUT: u64 = 268
+pub const NO_CLOCK: u64 = 269
+pub const NO_SCHEDULE: u64 = 270
 
 pub fn valid_name(name: [u8]) -> bool {
     if name.len() == 0 || name.len() > 16 || std.slice.eq<u8>(name, ".") || std.slice.eq<u8>(name, "..") { return false }

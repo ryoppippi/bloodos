@@ -1,0 +1,35 @@
+namespace kernel
+
+@derive(Copy, Eq)
+priv enum AppCall { Read, Write, Time, Pause, Refuse(u64), Unknown }
+
+priv fn app_call(grants: u64, op: u64) -> AppCall {
+    if op == kernel.abi.READ {
+        if (grants & 1) == 0 { return .Refuse(kernel.abi.NO_INPUT) }
+        return .Read
+    }
+    if op == kernel.abi.WRITE {
+        if (grants & 2) == 0 { return .Refuse(kernel.abi.NO_OUTPUT) }
+        return .Write
+    }
+    if op == kernel.abi.UPTIME_MS {
+        if (grants & 4) == 0 { return .Refuse(kernel.abi.NO_CLOCK) }
+        return .Time
+    }
+    if op == kernel.abi.YIELD {
+        if (grants & 8) == 0 { return .Refuse(kernel.abi.NO_SCHEDULE) }
+        return .Pause
+    }
+    .Unknown
+}
+
+priv fn app_service(mut state: System, mut session: Session, slot: u64, op: u64, arg: u64) -> u64 needs { Clock } {
+    match app_call(session.boot.grants, op) {
+        .Read => stage_io(mut state, mut session, slot, kernel.abi.READ, 0)
+        .Write => stage_io(mut state, mut session, slot, kernel.abi.WRITE, arg)
+        .Time => milliseconds()
+        .Pause => 0
+        .Unknown => 0
+        .Refuse(status) => { session.status = status; 0 }
+    }
+}

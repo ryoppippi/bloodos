@@ -38,3 +38,12 @@ priv fn free_twice(mut frames: Frames, move space: Space) {
 }
 BLOOD
 reject use_after_move
+
+cat > src/rejected.blood <<'BLOOD'
+namespace kernel
+
+priv fn change_cpu() needs { Clock } {
+    Cpu.stop_timer()
+}
+BLOOD
+reject service_wiring

@@ -80,11 +80,29 @@ test "the boot record bounds every independent section before any copy" {
     field(mut header, 12, 4096, 4)
     field(mut header, 16, 8192, 4)
     assert decode_boot(header) is .Some(_)
-    for offset in [0u64, 4, 8, 12, 16] {
+    for offset in [0u64, 4, 8, 12, 16, 20] {
         let previous = header[offset]
         header[offset] = 255
         assert decode_boot(header) is .None
         header[offset] = previous
     }
     assert decode_boot(header[..31]) is .None
+}
+
+test "a restricted boot never silently falls back to all services" {
+    let header: [u8; 32] = [0; 32]
+    field(mut header, 0, 0x31534f42, 4)
+    field(mut header, 20, 1, 4)
+    assert decode_boot(header) is .None
+    field(mut header, 4, 8, 4)
+    for mask in [16u64, 255, 0xffffffff] {
+        field(mut header, 20, mask, 4)
+        assert decode_boot(header) is .None
+    }
+    field(mut header, 20, 0, 4)
+    let .Some(none) = decode_boot(header) else { assert false; return }
+    assert none.grants == 0
+    field(mut header, 4, 0, 4)
+    let .Some(legacy) = decode_boot(header) else { assert false; return }
+    assert legacy.grants == 15
 }

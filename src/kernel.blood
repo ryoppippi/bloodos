@@ -16,10 +16,17 @@ priv struct Context {
 priv extern service Cpu {
     fn fault_address() -> u64 = "fault_address"
     fn idle() = "idle"
-    fn now() -> u64 = "timer_now"
-    fn timer_hz() -> u64 = "timer_hz"
     fn stop_timer() = "timer_stop"
     fn run_task(mut context: Context, ticks: u64) -> u64 = "run_task"
+}
+
+priv extern service Clock {
+    fn now() -> u64 = "timer_now"
+    fn timer_hz() -> u64 = "timer_hz"
+}
+
+priv fn milliseconds() -> u64 needs { Clock } {
+    Clock.now() / (Clock.timer_hz() / 1000)
 }
 
 priv const KERNEL_ENTRY: u64 = 0x40080000
@@ -102,7 +109,7 @@ priv fn run_slice(mut context: Context, root: u64, ticks: u64) -> bool needs { C
 }
 
 @c_fn("kernel_main", signal_safe: true)
-pub fn start() needs { Cpu, Mmio, Mmu, BootSource } {
+pub fn start() needs { Cpu, Clock, Mmio, Mmu, BootSource } {
     write("Hello from Blood!\n")
     init_memory()
     let frames = Frames {}
@@ -114,7 +121,7 @@ pub fn start() needs { Cpu, Mmio, Mmu, BootSource } {
     let b = Context { pc: USER_IMAGE + 4, sp: STACK_TOP }
     a.x[0] = 'A'
     b.x[0] = 'B'
-    let ticks = Cpu.timer_hz() / 100
+    let ticks = Clock.timer_hz() / 100
     enable_timer_irq()
     write("Timer IRQ 30: ")
     for _ in 0..3u64 {
