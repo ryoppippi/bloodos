@@ -34,6 +34,8 @@ The three builds produced byte-identical HTML, ZIP and checksum files. To repeat
 | `result/bloodos.zip` | The page, prebuilt ELFs, Wasm module, Node launcher, SDK, notices and [quick start](../QUICKSTART.md) |
 | `result/SHA256SUMS` | Digests for the two files above |
 
+The archive test decodes the kernel, CPU module and every application embedded in the HTML. Each binary must match its counterpart in the ZIP byte for byte. Both checksum lists could still pass if two different builds had been packaged together.
+
 The ZIP uses a sorted file list and fixed timestamps. The extracted directory has a second manifest for its contents. Verify both on macOS with the following commands. Use a new temporary directory for the extracted copy.
 
 ```sh

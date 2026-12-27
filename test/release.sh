@@ -16,6 +16,23 @@ if [ -n "$(find . -type l -print -quit)" ]; then
     exit 1
 fi
 
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+const html = readFileSync('build/bloodos.html', 'utf8')
+const images = {
+  'kernel.elf': html.match(/var KERNEL_IMAGE = '([^']+)'/)[1],
+  'machine.wasm': html.match(/var MACHINE_IMAGE = '([^']+)'/)[1],
+}
+const examples = JSON.parse(html.match(/var EXAMPLES = (.+);/)[1])
+for (const [name, app] of Object.entries(examples)) images[name + '.elf'] = app.elf
+assert.deepEqual(Object.keys(images).sort(), readdirSync('build').filter(name => /\.(elf|wasm)$/.test(name)).sort())
+for (const [name, encoded] of Object.entries(images)) {
+  const file = readFileSync('build/' + name)
+  assert.ok(file.equals(Buffer.from(encoded, 'base64')), name + ' differs between the page and the archive')
+}
+JS
+
 node cli/main.mjs demo >"$work/demo.log"
 printf 'blood on arm64\n' | node cli/main.mjs run --wasm --allow Input,Output build/upper.elf >"$work/output"
 printf 'BLOOD ON ARM64\n' | cmp - "$work/output"
