@@ -125,8 +125,9 @@ async function interactiveMachine(record, write, flush) {
     }
   } finally {
     stdin.off('readable', signal).off('end', signal).off('error', fail)
-    stdin.pause()
     if (stdin.isTTY) stdin.setRawMode(raw)
+    // The readable listener already paused stdin, so pause() cannot stop the pending read.
+    stdin.destroy()
   }
 }
 

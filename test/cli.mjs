@@ -128,6 +128,23 @@ test('Wasm and QEMU handle multiple UART buffers, clean EOF and cancelled partia
   assert.match(output.toString(), /\nPASS\n$/)
 })
 
+for (const [board, args] of [['QEMU', []], ['Wasm', ['--wasm']]]) {
+  test(board + ' returns after guest shutdown with the host input still open', async () => {
+    const child = spawn(process.execPath, [cli, 'shell', ...args])
+    let output = ''
+    child.stdout.on('data', bytes => { output += bytes })
+    try {
+      const closed = once(child, 'close', { signal: AbortSignal.timeout(commandTimeout) })
+      child.stdin.write('echo done\r\x04')
+      assert.deepEqual(await closed, [0, null])
+      assert.match(output, /\ndone\nblood> \nPASS\n$/)
+    } finally {
+      child.stdin.end()
+      if (child.exitCode === null && child.signalCode === null) child.kill()
+    }
+  })
+}
+
 test('Wasm saves files for QEMU and resumes QEMU snapshots with an attached app', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'bloodos-boards-'))
   try {
