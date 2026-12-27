@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import { join } from 'node:path'
+import { isatty } from 'node:tty'
 import { bootRecord, demoCommands, serialReader, witnessKeys, witnessResult } from '../web/boot.mjs'
 import { createMachine, runToHalt } from '../web/vm.mjs'
 import qemuCommand from './qemu.json' with { type: 'json' }
@@ -128,9 +129,13 @@ async function interactiveMachine(record, write, flush) {
     }
   } finally {
     stdin.off('readable', signal).off('end', signal).off('error', fail)
-    if (stdin.isTTY) stdin.setRawMode(raw)
-    // The readable listener already paused stdin, so pause() cannot stop the pending read.
-    stdin.destroy()
+    try {
+      // A disconnected terminal can still have isTTY set after the guest has shut down.
+      if (stdin.isTTY && isatty(stdin.fd)) stdin.setRawMode(raw)
+    } finally {
+      // The readable listener already paused stdin, so pause() cannot stop the pending read.
+      stdin.destroy()
+    }
   }
 }
 
