@@ -43,7 +43,7 @@ halt
 
 In a fresh guest, PID 1 is the shell, PID 2 echoes messages and PID 3 is your prime search. Run `ps` twice to see its progress. The `fault` command starts a child that tries to read kernel memory. The MMU denies the read and the kernel reclaims the child's pages. Your prime search keeps running. Stopping it returns seven more pages, leaving 50 of 64 free.
 
-Use `help` for the command list. Ctrl+U erases the line, Ctrl+C cancels it and Ctrl+D at an empty prompt powers off. The shell accepts 96 printable ASCII bytes per line. Up to four processes can exchange bytes through bounded pipes. Use `<` to read a RAM file, `>` to replace it or `>>` to append. A failed pipeline leaves the destination intact.
+Use `help` for the command list. Up and Down recall the last eight commands and return to your unfinished line. The guest forgets this history on reboot. Ctrl+U erases the line, Ctrl+C cancels it and Ctrl+D at an empty prompt powers off. The shell accepts 96 printable ASCII bytes per line. Up to four processes can exchange bytes through bounded pipes. Use `<` to read a RAM file, `>` to replace it or `>>` to append. A failed pipeline leaves the destination intact.
 
 ### Take files with you
 

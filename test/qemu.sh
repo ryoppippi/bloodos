@@ -15,6 +15,7 @@ BloodOS | Type help for commands.
 EXPECTED
     printf 'blood> x\b \bhelp\n'
     cat <<'EXPECTED'
+Up / Down    recall a command
 ps           list tasks
 app          run the loaded ELF
 upper lower  change ASCII case

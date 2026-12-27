@@ -112,6 +112,15 @@ test('a live export and a clean shutdown save the same restorable RAM directory'
   assert.doesNotMatch(session(bootRecord(), 'snapshot\rhalt\r').toString(), /\x1e/)
 })
 
+test('history edits and restores a draft without injecting terminal sequences', () => {
+  const input = 'echo recalled\r\x1b[A\x7fX\recho draft\x1b[A\x1b[B!\r' +
+    'echo st\x1b[1;5Dill\x1b[C\r\x1bOA\rhalt\r'
+  const log = session(bootRecord(), input).toString()
+  for (const expected of ['recalleX', 'draft!']) assert.ok(log.includes('\n' + expected + '\n'))
+  assert.equal(log.match(/\nstill\n/g)?.length, 2)
+  assert.doesNotMatch(log, /Unknown command|\[A|\[B|\[C|\[1;/)
+})
+
 test('blank boot memory is distinct from a damaged header', () => {
   const missing = Buffer.alloc(32)
   assert.match(session(missing, 'halt\r').toString(), /blood> halt/)

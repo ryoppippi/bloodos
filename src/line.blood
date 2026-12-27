@@ -1,6 +1,10 @@
 namespace kernel.user
 
+@derive(Copy)
+priv enum Escape { None, Lead, Simple, Parameters }
+
 priv struct Line {
+    escape: Escape = .None
     bytes: [u8; 96] = [0; 96]
     used: u64 = 0
     overflow: bool = false
@@ -8,17 +12,31 @@ priv struct Line {
 }
 
 @derive(Copy)
-priv enum Edit { Echo, Ignore, Erase, EraseLine, Enter, Overflow, Cancel, End }
+priv enum Edit { Echo, Ignore, Erase, EraseLine, Browse(bool), Enter, Overflow, Cancel, End }
 
 priv fn clear(mut line: Line) {
     line.used = 0
     line.overflow = false
+    line.escape = .None
 }
 
 priv fn feed(mut line: Line, byte: u8) -> Edit {
     let paired = line.cr && byte == '\n'
     line.cr = byte == '\r'
     if paired { return .Ignore }
+    if byte == 27 { line.escape = .Lead; return .Ignore }
+    let escape = line.escape
+    line.escape = .None
+    if byte >= 32 && byte <= 126 && !(escape is .None) {
+        if escape is .Lead {
+            if byte == '[' || byte == 'O' { line.escape = .Simple }
+        } else if byte < 64 {
+            line.escape = .Parameters
+        } else if escape is .Simple && !line.overflow && (byte == 'A' || byte == 'B') {
+            return .Browse(byte == 'A')
+        }
+        return .Ignore
+    }
     if byte == 3 { return .Cancel }
     if byte == 21 { return .EraseLine }
     if byte == 4 && line.used == 0 { return .End }

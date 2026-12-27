@@ -170,6 +170,7 @@ priv fn command(line: [u8]) -> bool needs { Syscall } {
     let args = line[start..]
     if same(line, "halt") { return false }
     if same(line, "help") {
+        write("Up / Down    recall a command\n")
         write("ps           list tasks\n")
         write("app          run the loaded ELF\n")
         write("upper lower  change ASCII case\n")

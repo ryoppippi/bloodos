@@ -1145,6 +1145,13 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     if (event.key === 'Enter') {
       event.preventDefault();
       if (send([13])) resetKeyboard();
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (send([27, 91, event.key === 'ArrowUp' ? 65 : 66])) resetKeyboard();
+    } else if (event.key === 'Backspace' && !accepted) {
+      // The guest owns a recalled line, so the local edit tail can be empty.
+      event.preventDefault();
+      send([127]);
     } else if (/^(Arrow|Home|End|Page|Delete)/.test(event.key)) {
       event.preventDefault();
       if (event.key === 'PageUp') scroll.scrollTop -= scroll.clientHeight * .9;

@@ -27,6 +27,7 @@ priv fn search() needs { Syscall } {
 
 priv fn shell(live: bool) needs { Syscall } {
     let line = Line {}
+    let history = History {}
     write("BloodOS | Type help for commands.\nblood> ")
     while true {
         let byte = Syscall.call(kernel.abi.READ, 0, 0).to_u8()
@@ -42,7 +43,16 @@ priv fn shell(live: bool) needs { Syscall } {
                 continue
             }
             .Erase => { write("\x08 \x08"); continue }
+            .Browse(older) => {
+                let old = line.used
+                if recall(mut history, mut line, older) {
+                    for _ in 0..old { write("\x08 \x08") }
+                    write(line.bytes[..line.used])
+                }
+                continue
+            }
             .EraseLine => {
+                history.offset = 0
                 for _ in 0..line.used { write("\x08 \x08") }
                 clear(mut line)
                 continue
@@ -53,9 +63,11 @@ priv fn shell(live: bool) needs { Syscall } {
             .Overflow => write("\nLine too long. Limit is 96 bytes.\n")
             .Enter => {
                 write("\n")
+                remember(mut history, line)
                 if !command(line.bytes[..line.used]) { return }
             }
         }
+        history.offset = 0
         clear(mut line)
         write("blood> ")
     }

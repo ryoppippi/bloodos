@@ -36,3 +36,42 @@ test "Ctrl-U abandons overflow and allows the next command immediately" {
     assert feed(mut line, '\r') is .Enter
     assert line.bytes[..line.used].eq("z")
 }
+
+test "history wraps after eight lines and preserves the draft" {
+    let history = History {}
+    let line = Line {}
+    assert !recall(mut history, mut line, true)
+    for i in 0..12u64 {
+        clear(mut line)
+        assert feed(mut line, 'a' + i.to_u8()) is .Echo
+        assert feed(mut line, '\r') is .Enter
+        remember(mut history, line)
+    }
+    clear(mut line)
+    assert feed(mut line, 'x') is .Echo
+    for i in 0..8u64 {
+        assert recall(mut history, mut line, true)
+        assert line.used == 1 && line.bytes[0] == 'l' - i.to_u8()
+    }
+    assert !recall(mut history, mut line, true)
+    assert feed(mut line, 'z') is .Echo
+    for _ in 0..8u64 { assert recall(mut history, mut line, false) }
+    assert line.bytes[..line.used].eq("x")
+    assert !recall(mut history, mut line, false)
+    for _ in 0..8u64 { assert recall(mut history, mut line, true) }
+    assert line.bytes[..line.used].eq("e")
+    assert feed(mut line, '\n') is .Enter
+}
+
+test "an escape sequence cannot make an overlong line executable" {
+    let line = Line {}
+    for _ in 0..97u64 { let _ = feed(mut line, 'x') }
+    for byte in [27u8, '[', 'A'] { assert feed(mut line, byte) is .Ignore }
+    assert feed(mut line, '\n') is .Overflow
+    clear(mut line)
+    assert feed(mut line, 27) is .Ignore
+    assert feed(mut line, '[') is .Ignore
+    assert feed(mut line, 3) is .Cancel
+    clear(mut line)
+    assert feed(mut line, 'q') is .Echo
+}
