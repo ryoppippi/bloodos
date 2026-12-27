@@ -8,6 +8,10 @@ function embed(marker, value) {
   html = html.replace(marker, () => value)
 }
 
+const notices = readFileSync('web/THIRD_PARTY_NOTICES.txt', 'utf8')
+if (notices.includes('--')) throw new Error('Invalid comment in third-party notices')
+embed('<!--__NOTICES__-->', '<!--\n' + notices + '-->')
+
 const loader = readFileSync('web/vm.mjs', 'utf8').replace(/^export function createMachine/, 'function createMachine')
 if (/<\/script/i.test(loader)) throw new Error('The loader would close its script element')
 embed('/*__BLOODOS_VM__*/', loader)
