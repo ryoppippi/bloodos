@@ -1,33 +1,17 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import board from '../cli/qemu.json' with { type: 'json' }
 import { bootRecord, serialReader } from '../web/boot.mjs'
+import { session } from './session.mjs'
 import { runToHalt } from '../web/vm.mjs'
 
 const kernel = readFileSync('build/kernel.elf')
 const wasm = readFileSync('build/machine.wasm')
 const program = readFileSync('build/life.elf')
 
-function parity(record, serial) {
-  const cwd = mkdtempSync(join(tmpdir(), 'bloodos-life-'))
-  try {
-    writeFileSync(join(cwd, 'boot.bin'), record)
-    const output = execFileSync(board[0], [...board.slice(1), resolve('build/kernel.elf'), '-device',
-      'loader,file=boot.bin,force-raw=on,addr=0x41000000'], { cwd, input: '', timeout: 8000 })
-    assert.deepEqual(output, Buffer.from(serial))
-  } finally {
-    rmSync(cwd, { recursive: true, force: true })
-  }
-}
-
 function life(input, { status = 0, both = false } = {}) {
   const record = bootRecord({ program, input: Buffer.from(input), batch: true })
-  const serial = runToHalt(wasm, kernel, record, [])
-  if (both) parity(record, serial)
+  const serial = both ? session(record) : runToHalt(wasm, kernel, record, [])
   const frames = []
   const reader = serialReader(() => {}, (tag, bytes) => {
     assert.equal(tag, 'R')

@@ -1,40 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { bootRecord, serialReader } from '../web/boot.mjs'
-import board from '../cli/qemu.json' with { type: 'json' }
-import { createMachine } from '../web/vm.mjs'
+import { session } from './session.mjs'
 
-const kernel = readFileSync('build/kernel.elf')
-const wasm = readFileSync('build/machine.wasm')
 const hello = readFileSync('build/hello.elf')
 const upper = readFileSync('build/upper.elf')
-
-function session(record, commands = '', ending = /\nPASS\n$/) {
-  const dir = mkdtempSync(join(tmpdir(), 'bloodos-test-'))
-  try {
-    writeFileSync(join(dir, 'boot.bin'), record)
-    const qemu = spawnSync(board[0], [...board.slice(1), resolve('build/kernel.elf'), '-device',
-      'loader,file=boot.bin,force-raw=on,addr=0x41000000'], { cwd: dir, input: commands, timeout: 8000 })
-    if (qemu.error) throw qemu.error
-    assert.equal(qemu.status, 0, qemu.stderr.toString())
-    const out = []
-    const cpu = createMachine(wasm, kernel, b => out.push(b), record)
-    for (const byte of Buffer.from(commands)) assert.equal(cpu.rx(byte), 1)
-    let status = 0
-    for (let n = 0; n < 300 && status === 0; n++) status = cpu.step(100000)
-    const serial = Buffer.from(out)
-    assert.equal(status, 2, 'EL' + cpu.el() + ' PC=' + cpu.pc().toString(16) + '\n' + serial.toString().slice(-260))
-    assert.deepEqual(serial, qemu.stdout)
-    assert.match(serial.toString(), ending)
-    return serial
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
 
 function batch(program, input = Buffer.alloc(0)) {
   const serial = session(bootRecord({ program, input, batch: true }))
@@ -108,7 +79,7 @@ test('a live export and a clean shutdown save the same restorable RAM directory'
   const files = frames[0]
   assert.match(session(bootRecord({ files }), 'cat a\rhalt\r').toString(), /blood> cat a\none\n/)
   files[9] ^= 1
-  const log = session(bootRecord({ files, save: true }), 'halt\r', /Invalid snapshot\.\nFAIL\n$/)
+  const log = session(bootRecord({ files, save: true }), 'halt\r', { ending: /Invalid snapshot\.\nFAIL\n$/ })
   assert.doesNotMatch(log.toString(), /blood>|\x1e/)
   assert.doesNotMatch(session(bootRecord(), 'snapshot\rhalt\r').toString(), /\x1e/)
 })
@@ -128,12 +99,12 @@ test('blank boot memory is distinct from a damaged header', () => {
   for (const offset of [4, 20, 31]) {
     const stray = Buffer.from(missing)
     stray[offset] = 1
-    const invalid = session(stray, 'halt\r', /Invalid boot record\.\nFAIL\n$/)
+    const invalid = session(stray, 'halt\r', { ending: /Invalid boot record\.\nFAIL\n$/ })
     assert.doesNotMatch(invalid.toString(), /blood> /)
   }
   const padded = bootRecord({ allow: [] })
   padded[24] = 1
-  session(padded, 'halt\r', /Invalid boot record\.\nFAIL\n$/)
+  session(padded, 'halt\r', { ending: /Invalid boot record\.\nFAIL\n$/ })
 })
 
 test('numbered live snapshots preserve pending text and never replace a manual save', () => {
@@ -257,8 +228,10 @@ test('raw application calls are checked against all four withheld services befor
 })
 
 test('strict boots reject a missing or malformed ELF before the shell can run', () => {
-  for (const program of [Buffer.alloc(0), Buffer.of(1, 2, 3), kernel]) {
-    const log = session(bootRecord({ program, requireApp: true }), 'halt\r', /Invalid application ELF\.\nFAIL\n$/)
+  const badEntry = Buffer.from(hello)
+  badEntry.writeBigUInt64LE(0x40080000n, 24)
+  for (const program of [Buffer.alloc(0), Buffer.of(1, 2, 3), badEntry]) {
+    const log = session(bootRecord({ program, requireApp: true }), 'halt\r', { ending: /Invalid application ELF\.\nFAIL\n$/ })
     assert.doesNotMatch(log.toString(), /blood>/)
   }
   const valid = session(bootRecord({ program: hello, requireApp: true }), 'app\rhalt\r')

@@ -1,27 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import qemu from '../cli/qemu.json' with { type: 'json' }
-import { createMachine } from '../web/vm.mjs'
+import { bootRecord, serialReader } from '../web/boot.mjs'
+import { session } from './session.mjs'
 
-const image = 'build/kernel.elf'
+const nested = { ending: /\nblood> halt\nPASS\n$/, timeout: 30000, slices: 2500 }
 
 function boards(keys) {
-  const input = Buffer.from(keys)
-  const native = spawnSync(qemu[0], [...qemu.slice(1), image], { input, timeout: 30000 })
-  if (native.error) throw native.error
-  assert.equal(native.status, 0, native.stderr.toString())
-  const bytes = []
-  const cpu = createMachine(readFileSync('build/machine.wasm'), readFileSync(image), b => bytes.push(b))
-  for (const b of input) assert.equal(cpu.rx(b), 1)
-  let status = 0
-  for (let n = 0; n < 2500 && !status; n++) status = cpu.step(100000)
-  const serial = Buffer.from(bytes).toString()
-  assert.equal(status, 2, serial.slice(-300))
-  assert.equal(serial, native.stdout.toString())
-  assert.ok(serial.endsWith('\nblood> halt\nPASS\n'))
-  return serial
+  return session(bootRecord(), keys, nested).toString()
 }
 
 test('a second EL1 boots inside EL0, suspends mid-line and powers off without touching its parent', () => {
@@ -66,4 +51,23 @@ test('a survivor can fork again and freeing the last board discards its RAM', ()
   assert.match(out, /\| blood> cat x\n\| two\n/)
   assert.match(out, /\| blood> cat x\n\| File not found\.\n/)
   assert.match(out, /50\/64 pages free/)
+})
+
+test('live exports stay with the outer shell while a board owns the prompt', () => {
+  const keys = Buffer.concat([
+    Buffer.from('write a outside\rsnapshot\rnest\rwrite a inside\rcat '),
+    Buffer.of(30, 0x1a, 4, 13, 10),
+    Buffer.from('a\rhalt\rcat a\rhalt\r'),
+  ])
+  const frames = []
+  const text = []
+  const reader = serialReader(b => text.push(b), (tag, data) => frames.push([tag, Buffer.from(data)]))
+  for (const b of session(bootRecord({ live: true }), keys, nested)) reader.push(b)
+  reader.end()
+  assert.deepEqual(frames.map(([tag]) => tag), ['F', 'S'])
+  assert.equal(frames[1][1].readUInt32BE(), 0x1a040d0a)
+  assert.deepEqual(frames[1][1].subarray(4), frames[0][1])
+  assert.ok(frames[0][1].includes('outside'))
+  assert.ok(!frames[0][1].includes('inside'))
+  assert.match(Buffer.from(text).toString(), /\| blood> cat a\n\| inside\n[\s\S]*\nblood> cat a\noutside\n/)
 })
