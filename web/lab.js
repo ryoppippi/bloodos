@@ -14,6 +14,7 @@ function installLab(examples) {
   const drafts = new Map()
   let active = { name: 'mandelbrot.elf', program: decode(examples.mandelbrot.elf), live: true }
   let capture = null
+  let sequence = 0
   let working = false
   let imported = null
   let compiled = null
@@ -80,16 +81,23 @@ function installLab(examples) {
 
   function readSnapshot() {
     return new Promise((resolve, reject) => {
-      if (capture || paused || stopped() || !command('snapshot')) {
+      if (sequence === 0xffffffff) throw new Error('Reboot before exporting more files.')
+      const id = sequence + 1
+      const request = new Uint8Array(5)
+      request[0] = 30
+      new DataView(request.buffer).setUint32(1, id)
+      if (capture || paused || stopped() || !send(request)) {
         reject(new Error('Resume the guest and try saving RAM again.'))
         return
       }
+      sequence = id
       const timer = setTimeout(() => {
         capture = null
         showState()
         reject(new Error('The guest has not returned a snapshot. Wait for the prompt and retry.'))
       }, 12000)
       capture = {
+        id,
         ready(bytes) { clearTimeout(timer); resolve(bytes) },
         cancel() { clearTimeout(timer); reject(new Error('RAM export interrupted by reboot.')) },
       }
@@ -98,14 +106,13 @@ function installLab(examples) {
   }
 
   function onFrame(tag, bytes) {
-    if (tag !== 'F' || bytes.length < 9) throw new Error('Unexpected serial frame.')
-    if (capture) {
-      capture.ready(bytes)
-      capture = null
-      showState()
-    } else {
-      download('bloodos.bfs', bytes)
-    }
+    if (tag === 'F' && bytes.length >= 9) return download('bloodos.bfs', bytes)
+    if (tag !== 'S' || bytes.length < 13) throw new Error('Unexpected serial frame.')
+    const id = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0)
+    if (capture?.id !== id) return
+    capture.ready(bytes.subarray(4))
+    capture = null
+    showState()
   }
 
   async function readFile(file, limit) {
@@ -221,6 +228,7 @@ function installLab(examples) {
     current: () => active,
     busy: () => working || !!capture,
     reset() {
+      sequence = 0
       if (capture) capture.cancel()
       capture = null
     },

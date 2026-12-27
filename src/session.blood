@@ -46,12 +46,20 @@ priv fn report_result(session: Session) needs { Mmio } {
     put('\n')
 }
 
-priv fn export_files(files: Files) -> bool needs { Mmio } {
+priv fn export_files(files: Files, request: u64) -> bool needs { Mmio } {
     let bytes: [u8; 8192] = [0; 8192]
     let size = encode_files(files, mut bytes)
     if size == 0 { return false }
     put(30)
-    put('F')
+    if request == 0 {
+        put('F')
+    } else {
+        put('S')
+        hex_byte(((request >> 24) & 255).to_u8())
+        hex_byte(((request >> 16) & 255).to_u8())
+        hex_byte(((request >> 8) & 255).to_u8())
+        hex_byte((request & 255).to_u8())
+    }
     for byte in bytes[..size] { hex_byte(byte) }
     put(31)
     true

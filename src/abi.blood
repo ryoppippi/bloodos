@@ -39,7 +39,7 @@ pub const WORDS: u64 = 11
 pub const LINES: u64 = 12
 
 pub const EXEC: u64 = 15
-pub const BATCH: u64 = 16
+pub const BOOT_FLAGS: u64 = 16
 pub const OUTPUT: u64 = 17
 pub const STAGE: u64 = 18
 pub const FILENAME: u64 = 19

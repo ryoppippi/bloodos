@@ -41,11 +41,12 @@ export function serialReader(write, onFrame) {
         return
       }
       if (byte !== 31) {
-        if (frame.length >= 16385 || byte < 32 || byte > 126) throw new Error('Malformed UART frame')
+        const limit = frame[0] === 'S' ? 8192 + 4 : 8192
+        if (frame.length >= 1 + 2 * limit || byte < 32 || byte > 126) throw new Error('Malformed UART frame')
         frame += String.fromCharCode(byte)
         return
       }
-      if (!/^[RF](?:[0-9a-f]{2})+$/.test(frame)) throw new Error('Malformed UART frame')
+      if (!/^[RFS](?:[0-9a-f]{2})+$/.test(frame)) throw new Error('Malformed UART frame')
       const payload = new Uint8Array((frame.length - 1) / 2)
       for (let i = 0; i < payload.length; i++) {
         payload[i] = parseInt(frame.slice(1 + i * 2, 3 + i * 2), 16)

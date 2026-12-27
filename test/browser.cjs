@@ -165,10 +165,14 @@ async function run() {
     await showcase.close()
     await enter('write kept portable')
     await output('Saved in RAM.')
+    await page.keyboard.type('echo unfin')
     const snapshot = page.waitForEvent('download')
     await page.locator('#save-files').click()
     const saved = await snapshot
     assert.equal(saved.suggestedFilename(), 'bloodos.bfs')
+    await page.locator('#kbd').focus()
+    await enter('ished')
+    await output('unfinished')
     const contents = await readFile(await saved.path())
     assert.equal(contents.toString('ascii', 0, 4), 'BFS1')
     assert.doesNotMatch(await log.innerText(), /42465331/)
@@ -187,6 +191,35 @@ async function run() {
     await output('Hello, BloodOS!')
     await enter('cat kept')
     await output('portable')
+    const downloads = []
+    const track = file => downloads.push(file)
+    page.on('download', track)
+    const manual = page.waitForEvent('download')
+    await page.evaluate(async () => {
+      const schedule = window.setTimeout
+      let expire
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms !== 12000) return schedule(fn, ms, ...args)
+        expire = fn
+        return 0
+      }
+      document.getElementById('save-files').click()
+      window.setTimeout = schedule
+      expire()
+      await Promise.resolve()
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', 'snapshot\nwrite kept latest\n')
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData }))
+      document.getElementById('lab-open').click()
+      document.getElementById('launch').click()
+    })
+    await page.locator('#studio').waitFor({ state: 'hidden' })
+    await state('idle')
+    await enter('cat kept')
+    await output('latest')
+    assert.ok((await readFile(await (await manual).path())).includes('portable'))
+    page.off('download', track)
+    assert.equal(downloads.length, 1)
     await page.locator('#lab-open').click()
     await studio.locator('#ram-mode').selectOption('restore')
     await studio.locator('#restore-file').setInputFiles({

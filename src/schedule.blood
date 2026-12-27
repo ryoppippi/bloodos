@@ -25,10 +25,10 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
             return file_call(mut session.files, mut session.output, op, arg, extra)
         }
         if op == kernel.abi.SNAPSHOT {
-            if (session.boot.flags & 4) != 0 && export_files(session.files) { return 1 }
+            if (session.boot.flags & 4) != 0 && arg <= 0xffffffff && export_files(session.files, arg) { return 1 }
             return 0
         }
-        if op == kernel.abi.BATCH { return session.boot.flags & 1 }
+        if op == kernel.abi.BOOT_FLAGS { return session.boot.flags }
         if op == kernel.abi.EXEC { return execute(mut state, mut session, arg, extra) }
         if op == kernel.abi.OUTPUT {
             if arg >= session.output.size { return kernel.abi.EOF }

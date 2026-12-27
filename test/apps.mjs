@@ -112,6 +112,27 @@ test('a live export and a clean shutdown save the same restorable RAM directory'
   assert.doesNotMatch(session(bootRecord(), 'snapshot\rhalt\r').toString(), /\x1e/)
 })
 
+test('numbered live snapshots preserve pending text and never replace a manual save', () => {
+  const input = Buffer.concat([
+    Buffer.from('write a one\rsnapshot\rwrite a tw'),
+    Buffer.of(30, 0x81, 30, 10, 255),
+    Buffer.from('o\r'),
+    Buffer.of(30, 0, 0, 0, 2),
+    Buffer.from('halt\r'),
+  ])
+  const frames = []
+  const reader = serialReader(() => {}, (tag, bytes) => frames.push([tag, Buffer.from(bytes)]))
+  for (const byte of session(bootRecord({ live: true }), input)) reader.push(byte)
+  reader.end()
+  assert.deepEqual(frames.map(([tag]) => tag), ['F', 'S', 'S'])
+  assert.equal(frames[1][1].readUInt32BE(), 0x811e0aff)
+  assert.equal(frames[2][1].readUInt32BE(), 2)
+  assert.deepEqual(frames[1][1].subarray(4), frames[0][1])
+  assert.ok(frames[0][1].includes('one'))
+  assert.ok(frames[2][1].subarray(4).includes('two'))
+  assert.match(session(bootRecord(), 'echo t\x1eext\rhalt\r').toString(), /\ntext\n/)
+})
+
 test('four independent stages transfer more than one pipe capacity and commit the result', () => {
   const record = bootRecord({ program: upper, input: Buffer.from('a b\n'.repeat(100)) })
   const log = session(record, 'app | lower | app | wc > counts\rcat counts\r' +

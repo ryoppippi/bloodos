@@ -159,7 +159,7 @@ pub fn start() needs { Cpu, Clock, Mmio, Mmu, BootSource } {
     let ok = run(mut state, mut session, ticks)
     if !shutdown(mut state) || !ok { write("FAIL\n"); return }
     if (boot.flags & 2) != 0 {
-        if !export_files(session.files) { write("FAIL\n"); return }
+        if !export_files(session.files, 0) { write("FAIL\n"); return }
         put('\n')
     }
     write("PASS\n")

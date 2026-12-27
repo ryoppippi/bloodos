@@ -26,7 +26,7 @@ test('guest data frames round-trip every byte without becoming terminal input', 
   uart.end()
   assert.equal(Buffer.from(text).toString(), 'ab')
   assert.deepEqual(received, [['R', raw], ['F', Buffer.from([0x12, 0x34])]])
-  for (const bad of ['R00', 'R0\x1f', 'Xm\x1f', 'Rxx\x1f', 'F\x1e', 'F' + '00'.repeat(8193)]) {
+  for (const bad of ['R00', 'R0\x1f', 'Xm\x1f', 'Rxx\x1f', 'F\x1e', 'F' + '00'.repeat(8193), 'S' + '00'.repeat(8197)]) {
     const reader = serialReader(assert.fail, assert.fail)
     assert.throws(() => {
       for (const byte of Buffer.from('\x1e' + bad)) reader.push(byte)

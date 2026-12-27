@@ -25,11 +25,17 @@ priv fn search() needs { Syscall } {
     }
 }
 
-priv fn shell() needs { Syscall } {
+priv fn shell(live: bool) needs { Syscall } {
     let line = Line {}
     write("BloodOS | Type help for commands.\nblood> ")
     while true {
         let byte = Syscall.call(kernel.abi.READ, 0, 0).to_u8()
+        if live && byte == 30 {
+            let id = 0u64
+            for _ in 0..4u64 { id = (id << 8) | Syscall.call(kernel.abi.READ, 0, 0) }
+            if id != 0 { let _ = Syscall.call(kernel.abi.SNAPSHOT, id, 0) }
+            continue
+        }
         match feed(mut line, byte) {
             .Echo => {
                 let _ = Syscall.call(kernel.abi.WRITE, byte.to_u64(), 0)
@@ -67,12 +73,13 @@ pub fn start() needs { Syscall } {
     }
     if kind == kernel.abi.SHELL {
         let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
-        if Syscall.call(kernel.abi.BATCH, 0, 0) == 1 {
+        let flags = Syscall.call(kernel.abi.BOOT_FLAGS, 0, 0)
+        if (flags & 1) != 0 {
             let result = Syscall.call(kernel.abi.EXEC, kernel.abi.APP, 0)
             let _ = Syscall.call(kernel.abi.EXIT, result & 0xffff, 0)
             return
         }
-        shell()
+        shell((flags & 4) != 0)
     }
     let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
 }
