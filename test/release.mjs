@@ -64,6 +64,9 @@ try {
   const run = (args, input = '') => execFileSync(process.execPath, ['cli/main.mjs', ...args],
     { cwd, input, encoding: 'utf8', timeout: 30000 })
   run(['demo'])
+  const twins = run(['twins', '--wasm'], 'nest 4\ncat world\nhalt\nkill 3\nmem\nhalt\n')
+  assert.deepEqual(twins.match(/^\| (RED|BLUE)$/gm), ['| RED', '| BLUE', '| BLUE'])
+  assert.match(twins, /Board powered off\.\nblood> kill 3\nStopped PID 3\nblood> mem\n50\/64 pages free/)
   const life = run(['shell', '--wasm', '--save', 'city.bfs', 'build/life.elf'],
     'echo glider | app > city\napp < city | app | app | app > city\nmem\nhalt\n')
   assert.match(life, /^50\/64 pages free/m)
