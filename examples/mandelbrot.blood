@@ -1,0 +1,32 @@
+priv const SCALE: i64 = 10000
+
+priv fn shade(cx: i64, cy: i64) -> u8 {
+    let ramp: [u8] = "   ..:-=+*oO%#"
+    let x = 0i64
+    let y = 0i64
+    for step in 0..40u64 {
+        let xx = x * x
+        let yy = y * y
+        if xx + yy > 4 * SCALE * SCALE {
+            if step >= ramp.len() { return '#' }
+            return ramp[step]
+        }
+        y = 2 * x * y / SCALE + cy
+        x = (xx - yy) / SCALE + cx
+    }
+    '@'
+}
+
+pub fn app() -> u8 needs { Output } {
+    for row in 0..19i64 {
+        if !write_byte('|') { return 1 }
+        // Terminal cells are roughly twice as tall as they are wide.
+        let cy = (row - 9) * 11 * SCALE / 100
+        for column in 0..60i64 {
+            let cx = (column - 43) * SCALE / 20
+            if !write_byte(shade(cx, cy)) { return 1 }
+        }
+        if !print("|\n") { return 1 }
+    }
+    0
+}

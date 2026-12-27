@@ -172,3 +172,17 @@ test('hand-written apps cannot query the task table, send messages or change RAM
     assert.doesNotMatch(log.toString(), /\x1e/)
   }
 })
+
+test('the Mandelbrot set is computed identically in both guests with only Output', () => {
+  const [status, bytes] = batch(readFileSync('build/mandelbrot.elf'))
+  assert.equal(status, 0)
+  const rows = bytes.toString().trimEnd().split('\n')
+  assert.equal(rows.length, 19)
+  assert.equal(bytes.length, 1197)
+  for (const [index, line] of rows.entries()) {
+    assert.equal(line.length, 62)
+    assert.equal(line, rows[18 - index])
+  }
+  assert.match(rows[9], /^\|   @{42,}/)
+  assert.match(rows[8], /[#+%oO]/)
+})

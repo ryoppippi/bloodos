@@ -124,6 +124,7 @@
             ./examples/hello.blood
             ./examples/upper.blood
             ./examples/http.blood
+            ./examples/mandelbrot.blood
             ./build-apps.sh
           ];
           samples = pkgs.runCommand "bloodos-apps" { nativeBuildInputs = tools; } ''
