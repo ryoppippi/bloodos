@@ -10,9 +10,22 @@ priv fn write(message: [u8]) needs { Syscall } {
     }
 }
 
+priv fn echo() needs { Syscall } {
+    while true {
+        let message = Syscall.call(kernel.abi.RECEIVE, 0, 0)
+        let _ = Syscall.call(kernel.abi.SEND, message >> 32, message & 0xffffffff)
+    }
+}
+
 @c_fn("user_main", signal_safe: true)
 pub fn start() needs { Syscall } {
+    if Syscall.call(kernel.abi.KIND, 0, 0) == kernel.abi.ECHO { echo() }
     write("Hello from EL0!\n")
     let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
-    let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
+    let ok = Syscall.call(kernel.abi.SEND, 2, 42)
+    if ok == 1 && Syscall.call(kernel.abi.RECEIVE, 0, 0) == 0x20000002a {
+        write("IPC round trip OK\n")
+        let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
+    }
+    let _ = Syscall.call(kernel.abi.EXIT, 1, 0)
 }

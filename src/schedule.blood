@@ -1,0 +1,63 @@
+namespace kernel
+
+priv fn spawn(mut state: System, kind: u64) -> u64 needs { Mmu } {
+    let pid = claim(mut state, kind)
+    let .Some(slot) = locate(state, pid) else { return 0 }
+    map_user(state.tasks[slot].space)
+    pid
+}
+
+priv fn syscall(mut state: System, slot: u64) -> u64 needs { Mmio } {
+    let op = state.tasks[slot].context.x[0]
+    let arg = state.tasks[slot].context.x[1]
+    let extra = state.tasks[slot].context.x[2]
+    if op == kernel.abi.KIND { return state.tasks[slot].kind }
+    if op == kernel.abi.WRITE && arg < 256 {
+        put(arg.to_u8())
+        return 1
+    }
+    if op == kernel.abi.SEND {
+        if send(mut state, slot, arg, extra) { return 1 }
+    }
+    if op == kernel.abi.RECEIVE { return receive(mut state.tasks[slot], true) }
+    0
+}
+
+priv fn run(mut state: System, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
+    let cursor = 0u64
+    while true {
+        let .Some(slot) = choose(state, cursor) else { return false }
+        let pid = state.tasks[slot].pid
+        let root = state.tasks[slot].space.pages[0]
+        let deadline = Cpu.now() + ticks
+        while true {
+            let now = Cpu.now()
+            if now >= deadline { break }
+            match resume(mut state.tasks[slot].context, root, deadline - now) {
+                .Timer => break
+                .Fault(_) => return false
+                .Call => {
+                    let op = state.tasks[slot].context.x[0]
+                    if op == kernel.abi.EXIT {
+                        if pid == 1 { return state.tasks[slot].context.x[1] == 0 }
+                        let _ = remove(mut state, pid)
+                        break
+                    }
+                    let result = syscall(mut state, slot)
+                    state.tasks[slot].context.x[0] = result
+                    if op == kernel.abi.YIELD || !(state.tasks[slot].wait is .Ready) { break }
+                }
+            }
+        }
+        cursor = slot + 1
+    }
+    false
+}
+
+priv fn shutdown(mut state: System) -> bool {
+    for i in 0..state.tasks.len() {
+        let pid = state.tasks[i].pid
+        if pid != 0 { let _ = remove(mut state, pid) }
+    }
+    free_pages(state.frames) == 64
+}

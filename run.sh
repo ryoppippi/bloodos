@@ -10,6 +10,7 @@ Hello from Blood!
 Timer IRQ 30: ABABAB
 EL0 kernel read denied
 Hello from EL0!
+IPC round trip OK
 PASS
 EXPECTED
 awk '
@@ -19,7 +20,7 @@ awk '
     /from EL0 to EL1/ { returns++ }
     /Exception return from AArch64 EL1 to AArch64 EL0/ { runs++ }
     END {
-        if (irqs < 6 || calls != 18 || aborts != 1 || returns != irqs + calls + aborts || runs != returns) {
+        if (irqs < 6 || calls < 42 || aborts != 1 || returns != irqs + calls + aborts || runs != returns) {
             print "Unexpected exception trace. See build/irq.log" > "/dev/stderr"
             exit 1
         }

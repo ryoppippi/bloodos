@@ -14,6 +14,7 @@ priv struct Context {
 }
 
 priv extern service Cpu {
+    fn now() -> u64 = "timer_now"
     fn timer_hz() -> u64 = "timer_hz"
     fn stop_timer() = "timer_stop"
     fn run_task(mut context: Context, ticks: u64) -> u64 = "run_task"
@@ -66,25 +67,6 @@ priv fn run_slice(mut context: Context, root: u64, ticks: u64) -> bool needs { C
     true
 }
 
-priv fn run_program(root: u64, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
-    let task = Context { pc: USER_IMAGE, sp: STACK_TOP }
-    while true {
-        match resume(mut task, root, ticks) {
-            .Timer => continue
-            .Fault(_) => return false
-            .Call => {
-                let op = task.x[0]
-                if op == kernel.abi.EXIT { return task.x[1] == 0 }
-                if op == kernel.abi.WRITE && task.x[1] < 256 {
-                    put(task.x[1].to_u8())
-                } else if op != kernel.abi.YIELD { return false }
-                task.x[0] = 0
-            }
-        }
-    }
-    false
-}
-
 @c_fn("kernel_main", signal_safe: true)
 pub fn start() needs { Cpu, Mmio, Mmu } {
     write("Hello from Blood!\n")
@@ -114,10 +96,10 @@ pub fn start() needs { Cpu, Mmio, Mmu } {
     if (esr >> 26) != 0x24 || (esr & 63) != 15 { return }
     write("EL0 kernel read denied\n")
     release(mut frames, move right)
-    if !run_program(left.pages[0], ticks) {
-        write("FAIL\n")
-        return
-    }
     release(mut frames, move left)
-    if free_pages(frames) == 64 { write("PASS\n") }
+
+    let state = System { frames: move frames }
+    if spawn(mut state, kernel.abi.SHELL) != 1 || spawn(mut state, kernel.abi.ECHO) != 2 { return }
+    let ok = run(mut state, ticks)
+    if shutdown(mut state) && ok { write("PASS\n") } else { write("FAIL\n") }
 }
