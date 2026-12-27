@@ -37,6 +37,11 @@ priv fn shell() needs { Syscall } {
                 continue
             }
             .Erase => { write("\x08 \x08"); continue }
+            .EraseLine => {
+                for _ in 0..line.used { write("\x08 \x08") }
+                clear(mut line)
+                continue
+            }
             .Ignore => continue
             .Cancel => write("^C\n")
             .End => { write("\n"); return }

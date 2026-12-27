@@ -8,7 +8,7 @@ priv struct Line {
 }
 
 @derive(Copy)
-priv enum Edit { Echo, Ignore, Erase, Enter, Overflow, Cancel, End }
+priv enum Edit { Echo, Ignore, Erase, EraseLine, Enter, Overflow, Cancel, End }
 
 priv fn clear(mut line: Line) {
     line.used = 0
@@ -20,6 +20,7 @@ priv fn feed(mut line: Line, byte: u8) -> Edit {
     line.cr = byte == '\r'
     if paired { return .Ignore }
     if byte == 3 { return .Cancel }
+    if byte == 21 { return .EraseLine }
     if byte == 4 && line.used == 0 { return .End }
     if byte == '\r' || byte == '\n' {
         if line.overflow { return .Overflow }

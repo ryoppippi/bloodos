@@ -25,3 +25,14 @@ test "an oversized command is discarded completely, including a valid prefix" {
     assert feed(mut line, 8) is .Erase
     assert line.used == 0
 }
+
+test "Ctrl-U abandons overflow and allows the next command immediately" {
+    let line = Line {}
+    for _ in 0..line.bytes.len() { assert feed(mut line, 'x') is .Echo }
+    assert feed(mut line, 'y') is .Ignore
+    assert feed(mut line, 21) is .EraseLine
+    clear(mut line)
+    assert feed(mut line, 'z') is .Echo
+    assert feed(mut line, '\r') is .Enter
+    assert line.bytes[..line.used].eq("z")
+}

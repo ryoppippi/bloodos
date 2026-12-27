@@ -506,11 +506,12 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     }
     if (stopped || !machine) return;
     if (data.type === 'input') {
-      if (queue.length + data.bytes.length > queueLimit) {
+      var bytes = data.bytes;
+      if (queue.length + bytes.length > queueLimit) {
         postMessage({ type: 'refused' });
         return;
       }
-      for (var i = 0; i < data.bytes.length; i++) queue.push(data.bytes[i]);
+      for (var i = 0; i < bytes.length; i++) queue.push(bytes[i]);
       if (paused) report(true);
       else resume();
     } else if (data.type === 'pause') {
@@ -567,7 +568,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var faultMessage = '';
   var paused = false;
   var queued = 0;
-  var typed = 0;
 
   var lines = [];
   var dirty = new Set();
@@ -795,7 +795,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     if (data.type === 'tx') {
       receive(data.bytes);
     } else if (data.type === 'refused') {
-      typed = 0;
+      resetKeyboard();
       notify('Input buffer full. That input was not sent.');
     } else if (data.type === 'status') {
       queued = data.queued;
@@ -829,7 +829,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     state = 'booting';
     paused = false;
     queued = 0;
-    typed = 0;
+    resetKeyboard();
     escape = 0;
     samples = [];
     drawTrace();
@@ -903,11 +903,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       notify('Too long to send. The limit is ' + whole.format(INPUT_LIMIT) + ' characters.');
       return;
     }
-    bytes.forEach(function (byte) {
-      if (byte === 13 || byte === 3) typed = 0;
-      else if (byte === 127) typed = Math.max(0, typed - 1);
-      else typed++;
-    });
     jumpToLatest();
     worker.postMessage({ type: 'input', bytes: bytes });
   }
@@ -926,16 +921,17 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   }
 
   function command(name) {
-    if (typed) send([3]);
-    send(encode(name).concat(13));
+    // Let the guest clear its own line, even after overflow or rejected input.
+    send([21].concat(encode(name), 13));
     resetKeyboard();
   }
 
-  var shadow = SENTINEL;
+  var shadow = encode(SENTINEL);
   var composing = false;
 
   function resetKeyboard() {
-    shadow = kbd.value = SENTINEL;
+    kbd.value = SENTINEL;
+    shadow = encode(SENTINEL);
     kbd.setSelectionRange(SENTINEL.length, SENTINEL.length);
   }
 
@@ -950,27 +946,29 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   }
 
   // Some mobile keyboards expose edits only through changes to the field.
-  kbd.addEventListener('input', function () {
-    var value = kbd.value;
+  function syncKeyboard() {
+    if (composing) return;
+    var value = encode(kbd.value);
     var same = 0;
     while (same < shadow.length && same < value.length && shadow[same] === value[same]) same++;
     var bytes = [];
     for (var i = same; i < shadow.length; i++) bytes.push(127);
     shadow = value;
-    send(bytes.concat(encode(value.slice(same))));
-    if (!composing) settleKeyboard();
-  });
+    send(bytes.concat(value.slice(same)));
+    settleKeyboard();
+  }
+  kbd.addEventListener('input', syncKeyboard);
   kbd.addEventListener('compositionstart', function () { composing = true; });
   kbd.addEventListener('compositionend', function () {
     composing = false;
-    settleKeyboard();
+    syncKeyboard();
   });
   kbd.addEventListener('keydown', function (event) {
     if (event.isComposing || event.metaKey || event.altKey) return;
     if (event.ctrlKey) {
-      if (event.key === 'd' || (event.key === 'c' && getSelection().isCollapsed)) {
+      if (event.key === 'd' || event.key === 'u' || (event.key === 'c' && getSelection().isCollapsed)) {
         event.preventDefault();
-        send([event.key === 'd' ? 4 : 3]);
+        send([event.key.charCodeAt(0) & 31]);
         resetKeyboard();
       }
       return;
