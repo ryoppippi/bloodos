@@ -24,7 +24,7 @@ function withBoot(record, launch, image = kernel) {
 // Clear any unterminated command before delivering Ctrl+D on a closed pipe.
 const eof = Buffer.of(21, 4)
 
-export async function runShell(options, wasm) {
+export async function runShell(options, wasm, initial) {
   let data
   let tail = ''
   let output = []
@@ -42,17 +42,30 @@ export async function runShell(options, wasm) {
     if (!process.stdout.write(bytes)) await once(process.stdout, 'drain')
   }
   const record = bootRecord(options)
-  if (wasm) await interactiveMachine(record, reader.push, flush)
-  else await withBoot(record, start => interactiveQemu(start, reader.push, flush))
+  if (wasm) await interactiveMachine(record, reader.push, flush, initial)
+  else await withBoot(record, start => interactiveQemu(start, reader.push, flush, initial))
   reader.end()
   if (tail !== '\nPASS\n' || (options.save && !data)) throw new Error('Guest did not shut down cleanly')
   return data
 }
 
-async function interactiveQemu(start, write, flush) {
+function restoreInput(stdin, raw) {
+  try {
+    if (stdin.isTTY) stdin.setRawMode(raw)
+  } catch (cause) {
+    // Linux can report EIO if the PTY disappears during restoration, after a clean save frame.
+    if (cause.code !== 'EIO' || isatty(stdin.fd)) throw cause
+  } finally {
+    // A pending terminal read can outlive both a paused stream and a completed guest.
+    stdin.destroy()
+  }
+}
+
+async function interactiveQemu(start, write, flush, initial) {
   const { stdin } = process
+  const raw = stdin.isRaw
   const { child } = start({
-    stdio: [stdin.isTTY ? 'inherit' : 'pipe', 'pipe', 'inherit'],
+    stdio: [stdin.isTTY && !initial ? 'inherit' : 'pipe', 'pipe', 'inherit'],
   })
   const finish = () => child.stdin.end(eof)
   async function forward() {
@@ -65,17 +78,22 @@ async function interactiveQemu(start, write, flush) {
     child.stdin.on('error', error => {
       if (error.code !== 'EPIPE') child.kill()
     })
-    stdin.once('end', finish)
-    stdin.pipe(child.stdin, { end: false })
+    if (initial) child.stdin.write(initial)
   }
   try {
+    if (child.stdin) {
+      if (stdin.isTTY) stdin.setRawMode(true)
+      stdin.once('end', finish)
+      stdin.pipe(child.stdin, { end: false })
+    }
     const [[code]] = await Promise.all([once(child, 'close'), forward()])
     if (code !== 0) throw new Error('QEMU stopped unexpectedly')
   } finally {
     if (child.stdin) {
       stdin.off('end', finish)
       stdin.unpipe(child.stdin)
-      stdin.pause()
+      if (stdin.isTTY) restoreInput(stdin, raw)
+      else stdin.pause()
     }
   }
 }
@@ -84,11 +102,11 @@ function machine(record, write) {
   return createMachine(readFileSync(join(root, 'build/machine.wasm')), readFileSync(kernel), write, record)
 }
 
-async function interactiveMachine(record, write, flush) {
+async function interactiveMachine(record, write, flush, initial) {
   const cpu = machine(record, write)
   const { stdin } = process
   const raw = stdin.isRaw
-  let chunk
+  let chunk = initial
   let offset = 0
   let closed = false
   let idle = false
@@ -129,15 +147,7 @@ async function interactiveMachine(record, write, flush) {
     }
   } finally {
     stdin.off('readable', signal).off('end', signal).off('error', fail)
-    try {
-      if (stdin.isTTY) stdin.setRawMode(raw)
-    } catch (cause) {
-      // Linux can report EIO if the PTY disappears during restoration, after a clean save frame.
-      if (cause.code !== 'EIO' || isatty(stdin.fd)) throw cause
-    } finally {
-      // The readable listener already paused stdin, so pause() cannot stop the pending read.
-      stdin.destroy()
-    }
+    restoreInput(stdin, raw)
   }
 }
 

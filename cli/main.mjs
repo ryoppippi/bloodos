@@ -11,6 +11,7 @@ import { handleSignals } from './workspace.mjs'
 const usage = `BloodOS • one ARM64 guest, two machines
 
   bloodos                         boot an empty QEMU guest
+  bloodos twins [--wasm]          fork a live OS in the middle of a command
   bloodos demo                    run the same session on QEMU and Wasm and compare
   bloodos witness [empty]         replay a refused append on two disposable kernels
   bloodos shell [--wasm] [app]    attach an app, then type app at the prompt
@@ -78,7 +79,7 @@ async function main() {
   })
   if (values.help || positionals[0] === 'help') return console.log(usage)
   const [command = 'shell', file] = positionals
-  if (positionals.length > 2 || (values.wasm && command !== 'run' && command !== 'shell') ||
+  if (positionals.length > 2 || (values.wasm && !['run', 'shell', 'twins'].includes(command)) ||
       (values.port !== undefined && command !== 'serve' && command !== 'lab') ||
       (command !== 'shell' && (values.save !== undefined || values.restore !== undefined)) ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)
@@ -92,7 +93,7 @@ async function main() {
     writeFileSync(values.output, await programFrom(file), { flag: 'wx', mode: 0o600 })
     return
   }
-  if (!['run', 'shell', 'witness', 'demo', 'lab', 'serve'].includes(command)) throw new Error(usage)
+  if (!['run', 'shell', 'twins', 'witness', 'demo', 'lab', 'serve'].includes(command)) throw new Error(usage)
   const builder = process.env.BLOODOS_BUILDER
   if (builder) {
     execFileSync(builder, ['prepare', command], {
@@ -117,6 +118,10 @@ async function main() {
     else console.log('\nFirst different UART byte ' + (first + 1) + '. Both refused the append. Only the original kept x.')
     console.error('QEMU and Wasm agreed on both runs. The file model caught the change at build time.')
     return
+  }
+  if (command === 'twins') {
+    if (file !== undefined) throw new Error(usage)
+    return runShell({}, values.wasm, Buffer.from('twins\r'))
   }
   if (command === 'demo') {
     if (file !== undefined) throw new Error(usage)

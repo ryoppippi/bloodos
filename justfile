@@ -12,6 +12,10 @@ build:
 run:
     @shell
 
+# Fork a running guest and explore both copies
+twins:
+    @twins
+
 # Compare a scripted guest session on QEMU and Wasm
 demo:
     @demo

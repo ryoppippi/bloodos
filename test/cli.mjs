@@ -65,7 +65,18 @@ test('the SDK builds outside a checkout, rejects accidental replacement and prop
 test('invalid input fails before boot and malformed apps are rejected in the guest', () => {
   const fail = (args, input) => invoke(args, input, process.cwd(), 1).stderr.toString()
   assert.match(fail(['run', 'build/upper.elf'], Buffer.alloc(4097)), /4096/)
-  assert.match(fail(['run', 'build/kernel.elf']), /Invalid application ELF/)
+  const tmp = mkdtempSync(join(tmpdir(), 'bloodos-invalid-'))
+  try {
+    const invalid = join(tmp, 'app.elf')
+    const image = readFileSync('build/hello.elf')
+    image.writeBigUInt64LE(0x40080000n, 24)
+    writeFileSync(invalid, image)
+    assert.match(fail(['run', invalid]), /Invalid application ELF/)
+    writeFileSync(invalid, Buffer.alloc(131073))
+    assert.match(fail(['run', invalid]), /131072 bytes/)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
   assert.match(fail(['run', 'build/kernel.elf', '--unknown']), /unknown/i)
   assert.match(fail(['run', 'README.md']), /\.blood/)
 })
@@ -104,6 +115,23 @@ test('the two boards reproduce the model counterexample and its boundary case', 
   assert.match(full, /All UART bytes match/)
   assert.doesNotMatch(full, /Limit is/)
   invoke(['witness', 'build/kernel.elf'], '', process.cwd(), 1)
+})
+
+test('twins leaves two independent operating systems at the prompt', () => {
+  const input = 'twins\rnest 3\rcat world\r\x1akill 3\rnest 4\rcat world\rhalt\rmem\rhalt\r'
+  for (const mode of [[], ['--wasm']]) {
+    const { stdout, stderr } = invoke(['twins', ...mode], input)
+    assert.equal(stderr.length, 0)
+    const log = stdout.toString()
+    assert.match(log, /\| blood> write world \nForked board 3 as PID 4\./)
+    assert.equal(log.match(/7\/9 shared/g)?.length, 2)
+    assert.match(log, /A board is already suspended/)
+    assert.deepEqual(log.match(/^\| (RED|BLUE)$/gm), ['| RED', '| BLUE', '| RED', '| BLUE'])
+    assert.match(log, /^Stopped PID 3$/m)
+    assert.match(log, /Board powered off\.\nblood> mem\n50\/64 pages free/)
+    assert.ok(log.endsWith('\nblood> halt\nPASS\n'))
+  }
+  invoke(['twins', 'build/hello.elf'], '', process.cwd(), 1)
 })
 
 test('the packaged demo checks the two boards against the same real session', () => {

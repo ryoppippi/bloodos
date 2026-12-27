@@ -16,7 +16,7 @@ priv fn dispatch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Stdio, std.
     }
     if args[0] == "prepare" && args.len() == 2 {
         prepare(match args[1] {
-            "shell" | "run" => .Launch
+            "shell" | "run" | "twins" => .Launch
             "lab" => .Page
             "serve" => .Serve
             "demo" => .Demo
