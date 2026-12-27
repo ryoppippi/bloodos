@@ -1,0 +1,24 @@
+namespace bloodos
+
+test "trace counts each exception kind once per line and respects marker order" {
+    let events = "[IRQ] Taking exception 2 [SVC] [SVC]\r\nTaking exception 5 [IRQ]\nTaking exception 4 [Data Abort]\n"
+    let t = trace("${events}...from EL0 to EL1\nException return from AArch64 EL1 to AArch64 EL0\n[Data Abort]")
+    assert t.irqs == 1
+    assert t.calls == 1
+    assert t.aborts == 1
+    assert t.returns == 1
+    assert t.runs == 1
+}
+
+test "serial fixtures preserve line kill, delete, CRLF and backspaces" {
+    let input = serial_input()
+    assert input.byte(1) == 21
+    assert input.byte(17) == 127
+    assert input.byte(19) == 13
+    assert input.byte(20) == 10
+    assert input.byte(input.len - 1) == 13
+    let expected = serial_expected("\\b \\b")
+    assert expected.len == 3
+    assert expected.byte(0) == 8
+    assert expected.byte(2) == 8
+}

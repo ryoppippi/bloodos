@@ -1,0 +1,56 @@
+namespace bloodos
+
+priv fn archive(work: str, revision: str, name: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
+    std.sys.Fs.create_dir("$work/$name")?
+    run(["git", "archive", "--format=tar", "-o", "$work/$name.tar", revision.clone()])?
+    run(["tar", "-xf", "$work/$name.tar", "-C", "$work/$name"])?
+}
+
+priv fn compare() needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-comparison")?
+    defer std.test.TempDir.close(move temp)?
+    let work = temp.path()
+    archive(work, "ffab10cd4b0a2b11d79d1da31dfa26195c7cc787", "first")?
+    archive(work, "d655f49e09859b4246736573cdf15acc4084fe34", "reference")?
+    std.sys.Fs.make_dir_all("build/comparison")?
+    build_probes()?
+    run(["nix", "develop", "path:$work/reference", "--command", std.sys.Process.self_path()?, "baseline", work.clone()])?
+    run(["node", "comparison/cpu.mjs", "$work/reference"])?
+}
+
+priv fn baseline(work: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, Problem } {
+    let first = "$work/first"
+    let old = "$work/reference"
+    let rust = "$old/comparison/kernel.rs"
+    let out = "build/comparison"
+    run_at(first, ["./run.sh"])?
+    let _ = std.sys.Fs.copy_file("$first/build/kernel.elf", "$out/blood.elf")?
+    run(["rustc", "--edition=2024", "--target", "aarch64-unknown-none-softfloat", "-C", "opt-level=2",
+        "-C", "panic=abort", "--emit=obj", rust.clone(), "-o", "$old/rust.o"])?
+    run(["ld.lld", "--gc-sections", "-T", "$first/kernel.ld", "$first/build/boot.o", "$old/rust.o", "-o", "$out/rust.elf"])?
+    for lang in ["blood", "rust"] {
+        let file = "$out/$lang.elf"
+        let log = "$out/$lang.log"
+        let irq = "$out/$lang.irq"
+        let args = timed_qemu([file.clone(), "-d", "int", "-D", irq.clone()])?
+        record_qemu(log, capture(".", args)?)?
+        run(["cmp", "$first/build/serial.log", log.clone()])?
+        let t = trace(std.sys.Fs.read_text(irq)?)
+        if t != (Trace { irqs: 6, returns: 6, runs: 6 }) {
+            fail Problem { message: "Unexpected trace in $irq $t" }
+        }
+        std.sys.Stdio.write_out("$lang $t\n")?
+        let symbols = capture("", ["llvm-nm", "--undefined-only", file.clone()])?
+        if symbols.status != .Code(0) || symbols.stdout != "" {
+            fail Problem { message: "Cannot confirm all symbols resolve in $file ${symbols.stdout}" }
+        }
+        let sections = capture("", ["llvm-size", "-A", file.clone()])?
+        if sections.status != .Code(0) { fail Problem { message: "Cannot read sections in $file" } }
+        std.sys.write_text("$out/$lang.sections", sections.stdout)?
+    }
+    run(["llvm-size", "$out/blood.elf", "$out/rust.elf"])?
+    run(["wc", "-l", "$first/src/kernel.blood", rust.clone()])?
+    for name in ["blood", "rustc", "clang", "qemu-system-aarch64"] { run([name.clone(), "--version"])? }
+    run_at(old, ["rustc", "--edition=2021", "--target", "wasm32-unknown-unknown", "--crate-type=cdylib",
+        "-D", "warnings", "-O", "-C", "strip=symbols", "machine/lib.rs", "-o", "machine.wasm"])?
+}
