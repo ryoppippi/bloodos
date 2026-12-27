@@ -1,0 +1,52 @@
+namespace bloodos
+
+priv const REFUSAL: str = "if data.len() > files.items[i].data.len() - start { return .TooLong }"
+priv const DAMAGED: str = "if data.len() > files.items[i].data.len() - start { files.items[i].size = 0; return .TooLong }"
+priv const FILE_PROPERTY: str = "RAM files preserve atomic edits and recover saved contents"
+
+priv fn introduce_fault(source: str) -> str fails { Problem } {
+    if std.text.count(source, REFUSAL) != 1 {
+        fail Problem { message: "Expected exactly one append refusal in guest/src/files.blood" }
+    }
+    std.text.replace(source, REFUSAL, DAMAGED)
+}
+
+priv fn check_refusal(project: str, engine: str, faulty: bool)
+    needs { std.sys.Process } fails { std.sys.IoError, Problem } {
+    let args: Vec<str> = [
+        "env", "BLOOD_NO_VERDICT_CACHE=1", "blood", "test", "--engine", engine.clone(), "--timeout", "180", "-k", FILE_PROPERTY
+    ]
+    if !faulty { args.push("--json") }
+    let out = capture(project, args)?
+    if !faulty && out.status == .Code(0) {
+        let names = verdicts(out.stdout, engine, 1)?
+        if names[0] == "kernel.$FILE_PROPERTY" { return }
+    }
+    let report = "${out.stdout}\n${out.stderr}"
+    if faulty && out.status == .Code(1) && std.text.contains(report, "kernel.$FILE_PROPERTY") &&
+        std.text.contains(report, "expected proved, got violated conform append 512 bytes conform.drift:") &&
+        std.text.contains(report, "picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0") {
+        return
+    }
+    fail Problem { message: "Unexpected $engine result for the file experiment\n$report" }
+}
+
+priv fn build_witness() needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-proof")?
+    defer std.test.TempDir.close(move temp)?
+    let project = temp.path()
+    run_at("guest", ["cp", "-R", "src", "package.blood", "package.lock", "blood-lint.json", project.clone()])?
+    run_at(project, ["chmod", "u+w", "src", "src/files.blood"])?
+    for engine in ["vm", "native"] { check_refusal(project, engine, false)? }
+    let path = "$project/src/files.blood"
+    let original = std.sys.Fs.read_text(path)?
+    std.sys.write_text(path, introduce_fault(original)?)?
+    let check = capture(project, ["blood", "check"])?
+    if check.status != .Code(0) {
+        fail Problem { message: "The demonstration must still typecheck\n${check.stdout}\n${check.stderr}" }
+    }
+    for engine in ["vm", "native"] { check_refusal(project, engine, true)? }
+    std.sys.Fs.make_dir_all("build")?
+    build_kernel(project, "build/append-bug.elf", false)?
+}

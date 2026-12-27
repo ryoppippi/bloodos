@@ -1,0 +1,7 @@
+namespace bloodos
+
+test "the file experiment changes exactly one refusal path" {
+    assert introduce_fault("original $REFUSAL end")? == "original $DAMAGED end"
+    assert (try introduce_fault("absent")) is .Err(_)
+    assert (try introduce_fault("$REFUSAL $REFUSAL")) is .Err(_)
+}

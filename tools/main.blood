@@ -37,6 +37,10 @@ priv fn dispatch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Stdio, std.
         "test" => test_project()?
         "test-qemu" => test_qemu()?
         "test-machine" => test_machine()?
+        "build-witness" => {
+            build_witness()?
+            std.sys.Stdio.write_out("VM and native checked the original and caught the changed append. Built build/append-bug.elf.\n")?
+        }
         "verify" => verify_models()?
         "proof" => prove()?
         "web" => {
