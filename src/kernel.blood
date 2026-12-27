@@ -5,7 +5,25 @@ priv extern service Mmio {
     fn write(address: u64, value: u32) = "mmio_write"
 }
 
+@repr(C)
+priv struct Context {
+    x: [u64; 31] = [0; 31]
+    pc: u64
+    pstate: u64 = 0
+    sp: u64 = 0
+}
+
+priv extern service Cpu {
+    fn task_entry() -> u64 = "task_entry"
+    fn timer_hz() -> u64 = "timer_hz"
+    fn stop_timer() = "timer_stop"
+    fn run_task(mut context: Context, ticks: u64) = "run_task"
+}
+
 priv const UART: u64 = 0x09000000
+priv const GICD: u64 = 0x08000000
+priv const GICC: u64 = 0x08010000
+priv const TIMER_IRQ: u32 = 30
 
 priv fn put(byte: u8) needs { Mmio } {
     while (Mmio.read(UART + 0x18) & 0x20) != 0 {}
@@ -16,7 +34,36 @@ priv fn write(message: [u8]) needs { Mmio } {
     for byte in message { put(byte) }
 }
 
+priv fn enable_timer_irq() needs { Mmio } {
+    Mmio.write(GICD + 0x100, 1u32 << TIMER_IRQ)
+    Mmio.write(GICD, 1)
+    Mmio.write(GICC + 4, 0xff)
+    Mmio.write(GICC, 1)
+}
+
+priv fn run_slice(mut context: Context, ticks: u64) -> bool needs { Cpu, Mmio } {
+    let previous = context.x[1]
+    Cpu.run_task(mut context, ticks)
+    let ack = Mmio.read(GICC + 0x0c)
+    Cpu.stop_timer()
+    if (ack & 0x3ff) != TIMER_IRQ { return false }
+    Mmio.write(GICC + 0x10, ack)
+    if context.x[1] <= previous { return false }
+    put(context.x[0].to_u8())
+    true
+}
+
 @c_fn("kernel_main", signal_safe: true)
-pub fn start() needs { Mmio } {
+pub fn start() needs { Cpu, Mmio } {
     write("Hello from Blood!\n")
+    let a = Context { pc: Cpu.task_entry() }
+    a.x[0] = 'A'
+    let ticks = Cpu.timer_hz() / 100
+    enable_timer_irq()
+    write("Timer IRQ 30: ")
+    if !run_slice(mut a, ticks) {
+        write("FAIL\n")
+        return
+    }
+    write("\nPASS\n")
 }

@@ -1,5 +1,7 @@
 Package {
     name: "kernel"
     src: "src"
-    ffi: Ffi { symbols: ["kernel_main", "mmio_read", "mmio_write"] }
+    ffi: Ffi {
+        symbols: ["kernel_main", "mmio_read", "mmio_write", "task_entry", "timer_hz", "timer_stop", "run_task"]
+    }
 }
