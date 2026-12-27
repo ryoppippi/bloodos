@@ -22,8 +22,10 @@ memcpy:
 // A bounds or arithmetic failure must never return to the caller.
 .section .text.trap, "ax"
 .global __blood_trap_integer_overflow, __blood_trap_shift_out_of_bounds
+.global __blood_trap_division_by_zero
 .global __blood_trap_bounds, __blood_trap_bounds_check
 __blood_trap_integer_overflow:
+__blood_trap_division_by_zero:
 __blood_trap_shift_out_of_bounds:
 __blood_trap_bounds:
 __blood_trap_bounds_check:

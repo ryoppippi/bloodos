@@ -1,0 +1,23 @@
+namespace kernel.user
+
+test "a decimal argument must fit the mailbox and PID fields" {
+    assert decimal("0") is .Some(0)
+    assert decimal("900") is .Some(900)
+    assert decimal("4294967295") is .Some(4294967295)
+    assert decimal("4294967296") is .None
+    assert decimal("18446744073709551616") is .None
+    assert decimal("") is .None
+    assert decimal("2a") is .None
+    assert decimal("-1") is .None
+}
+
+test "the worker rejects squares and accepts primes near the end of its range" {
+    assert !prime(0)
+    assert !prime(1)
+    assert prime(2)
+    assert !prime(4)
+    assert prime(97)
+    assert !prime(529)
+    assert !prime(999999)
+    assert prime(999983)
+}

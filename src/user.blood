@@ -17,22 +17,12 @@ priv fn echo() needs { Syscall } {
     }
 }
 
-priv fn command(line: [u8]) -> bool needs { Syscall } {
-    if line.eq("halt") { return false }
-    if line.eq("help") {
-        write("help  echo TEXT  ipc  halt\n")
-    } else if line.eq("echo") {
-        write("\n")
-    } else if line.len() >= 5 && line[..5].eq("echo ") {
-        write(line[5..])
-        write("\n")
-    } else if line.eq("ipc") {
-        let ok = Syscall.call(kernel.abi.SEND, 2, 42)
-        if ok == 1 && Syscall.call(kernel.abi.RECEIVE, 0, 0) == 0x20000002a {
-            write("IPC round trip OK\n")
-        } else { write("No reply\n") }
-    } else if line.len() != 0 { write("Unknown command. Try help.\n") }
-    true
+priv fn search() needs { Syscall } {
+    while true {
+        for n in 2..1000000u64 {
+            if prime(n) { let _ = Syscall.call(kernel.abi.REPORT, n, 0) }
+        }
+    }
 }
 
 priv fn shell() needs { Syscall } {
@@ -62,8 +52,12 @@ priv fn shell() needs { Syscall } {
 
 @c_fn("user_main", signal_safe: true)
 pub fn start() needs { Syscall } {
-    if Syscall.call(kernel.abi.KIND, 0, 0) == kernel.abi.ECHO { echo() }
-    let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
-    shell()
+    let kind = Syscall.call(kernel.abi.KIND, 0, 0)
+    if kind == kernel.abi.ECHO { echo() }
+    if kind == kernel.abi.PRIMES { search() }
+    if kind == kernel.abi.SHELL {
+        let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
+        shell()
+    }
     let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
 }

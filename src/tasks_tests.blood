@@ -40,3 +40,21 @@ test "a full table consumes no extra pages and PID zero always means empty" {
     assert claim(mut state, 2) == 9
     assert locate(state, 9) is .Some(3)
 }
+
+test "only the console can terminate workers and system services are protected" {
+    let state = System {}
+    let shell = claim(mut state, kernel.abi.SHELL)
+    let echo = claim(mut state, kernel.abi.ECHO)
+    let worker = claim(mut state, kernel.abi.PRIMES)
+    assert !kill(mut state, shell, shell)
+    assert !kill(mut state, shell, echo)
+    assert !kill(mut state, worker, worker)
+    assert inspect(state, 2, kernel.abi.PID) == worker
+    assert inspect(state, 2, kernel.abi.PROGRAM) == kernel.abi.PRIMES
+    assert inspect(state, 8, kernel.abi.PID) == 0
+    assert inspect(state, 0, 98) == 0
+    assert kill(mut state, shell, worker)
+    assert !kill(mut state, shell, worker)
+    assert inspect(state, 2, kernel.abi.PID) == 0
+    assert shutdown(mut state)
+}

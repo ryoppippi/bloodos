@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-printf 'help\recho hellp\177o\r\nipc\rhalt\r' > build/input.bin
+printf 'help\recho hellp\177o\r\nipc\ripc 4294967295\rmem\rrun\rmem\rkill 2\rkill 3\rmem\rhalt\r' > build/input.bin
 timeout 10 ./qemu.sh build/kernel.elf -d int -D build/irq.log < build/input.bin > build/serial.log
 cat build/serial.log
 {
@@ -10,13 +10,34 @@ Timer IRQ 30: ABABAB
 EL0 kernel read denied
 BloodOS | Type help for commands.
 blood> help
-help  echo TEXT  ipc  halt
+ps           list tasks
+run          start a prime search
+kill PID     stop a worker
+mem          free 4 KiB pages
+ipc [N]      ask PID 2 to echo N
+uptime       guest clock
+echo TEXT    print a line
+halt         power off
 EXPECTED
     printf 'blood> echo hellp\b \bo\n'
     cat <<'EXPECTED'
 hello
 blood> ipc
-IPC round trip OK
+PID 2 replied with 42
+blood> ipc 4294967295
+PID 2 replied with 4294967295
+blood> mem
+50/64 pages free (4 KiB each)
+blood> run
+Started primes, PID 3
+blood> mem
+43/64 pages free (4 KiB each)
+blood> kill 2
+Protected process.
+blood> kill 3
+Stopped PID 3
+blood> mem
+50/64 pages free (4 KiB each)
 blood> halt
 PASS
 EXPECTED

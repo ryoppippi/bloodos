@@ -1,0 +1,88 @@
+namespace kernel.user
+
+priv fn show_tasks() needs { Syscall } {
+    write("PID  NAME    STATE  SLICES  PRIME\n")
+    let count = Syscall.call(kernel.abi.PROCESS, 0, kernel.abi.SLOTS)
+    for slot in 0..count {
+        let pid = Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.PID)
+        if pid == 0 { continue }
+        let kind = Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.PROGRAM)
+        number(pid)
+        if pid < 10 { write("  ") } else if pid < 100 { write(" ") }
+        if kind == kernel.abi.SHELL { write("  shell   ") }
+        if kind == kernel.abi.ECHO { write("  echo    ") }
+        if kind == kernel.abi.PRIMES { write("  primes  ") }
+        if Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.BLOCKED) == 1 {
+            write("wait   ")
+        } else { write("ready  ") }
+        number(Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.SLICES))
+        if kind == kernel.abi.PRIMES {
+            write("       ")
+            number(Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.PROGRESS))
+        }
+        write("\n")
+    }
+}
+
+priv fn start_worker() needs { Syscall } {
+    let pid = Syscall.call(kernel.abi.SPAWN, kernel.abi.PRIMES, 0)
+    if pid == 0 { write("No free process slot.\n"); return }
+    write("Started primes, PID ")
+    number(pid)
+    write("\n")
+    let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
+}
+
+priv fn stop_worker(text: [u8]) needs { Syscall } {
+    let .Some(pid) = decimal(text) else { write("Usage: kill PID\n"); return }
+    if pid == 1 || pid == 2 { write("Protected process.\n"); return }
+    if Syscall.call(kernel.abi.KILL, pid, 0) == 1 {
+        write("Stopped PID ")
+        number(pid)
+        write("\n")
+    } else { write("No such process.\n") }
+}
+
+priv fn round_trip(value: u64) needs { Syscall } {
+    if Syscall.call(kernel.abi.SEND, 2, value) == 0 { write("Send failed.\n"); return }
+    let response = Syscall.call(kernel.abi.RECEIVE, 0, 0)
+    if response >> 32 != 2 || (response & 0xffffffff) != value {
+        write("Unexpected reply.\n")
+        return
+    }
+    write("PID 2 replied with ")
+    number(response & 0xffffffff)
+    write("\n")
+}
+
+priv fn command(line: [u8]) -> bool needs { Syscall } {
+    if line.eq("halt") { return false }
+    if line.eq("help") {
+        write("ps           list tasks\n")
+        write("run          start a prime search\n")
+        write("kill PID     stop a worker\n")
+        write("mem          free 4 KiB pages\n")
+        write("ipc [N]      ask PID 2 to echo N\n")
+        write("uptime       guest clock\n")
+        write("echo TEXT    print a line\n")
+        write("halt         power off\n")
+    } else if line.eq("ps") { show_tasks() }
+    else if line.eq("run") || line.eq("run primes") { start_worker() }
+    else if line.len() >= 5 && line[..5].eq("kill ") { stop_worker(line[5..]) }
+    else if line.eq("mem") {
+        number(Syscall.call(kernel.abi.FREE_PAGES, 0, 0))
+        write("/64 pages free (4 KiB each)\n")
+    } else if line.eq("uptime") {
+        number(Syscall.call(kernel.abi.UPTIME_MS, 0, 0))
+        write(" ms of guest time\n")
+    } else if line.eq("echo") { write("\n") }
+    else if line.len() >= 5 && line[..5].eq("echo ") {
+        write(line[5..])
+        write("\n")
+    } else if line.eq("ipc") { round_trip(42) }
+    else if line.len() >= 4 && line[..4].eq("ipc ") {
+        if decimal(line[4..]) is .Some(value) { round_trip(value) }
+        else { write("Expected 0 to 4294967295.\n") }
+    } else if line.len() != 0 { write("Unknown command. Try help.\n") }
+    true
+}

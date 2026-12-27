@@ -1,0 +1,36 @@
+namespace kernel.user
+
+priv fn decimal(text: [u8]) -> Option<u64> {
+    if text.len() == 0 { return .None }
+    let value = 0u64
+    for byte in text {
+        if byte < '0' || byte > '9' { return .None }
+        value = value * 10 + (byte - '0').to_u64()
+        if value > 0xffffffff { return .None }
+    }
+    .Some(value)
+}
+
+priv fn number(value: u64) needs { Syscall } {
+    let digits: [u8; 20] = [0; 20]
+    let start = digits.len()
+    let rest = value
+    while true {
+        start -= 1
+        digits[start] = '0' + (rest % 10).to_u8()
+        rest /= 10
+        if rest == 0 { break }
+    }
+    write(digits[start..])
+}
+
+priv fn prime(n: u64) -> bool {
+    if n < 2 { return false }
+    if n % 2 == 0 { return n == 2 }
+    let factor = 3u64
+    while factor <= n / factor {
+        if n % factor == 0 { return false }
+        factor += 2
+    }
+    true
+}

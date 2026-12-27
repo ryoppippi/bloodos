@@ -9,5 +9,20 @@ pub const RECEIVE: u64 = 5
 pub const KIND: u64 = 6
 pub const READ: u64 = 7
 
+pub const FREE_PAGES: u64 = 8
+pub const UPTIME_MS: u64 = 9
+pub const PROCESS: u64 = 10
+pub const SPAWN: u64 = 11
+pub const KILL: u64 = 12
+pub const REPORT: u64 = 13
+
+pub const PID: u64 = 0
+pub const PROGRAM: u64 = 1
+pub const BLOCKED: u64 = 2
+pub const SLICES: u64 = 3
+pub const PROGRESS: u64 = 4
+pub const SLOTS: u64 = 5
+
 pub const SHELL: u64 = 1
 pub const ECHO: u64 = 2
+pub const PRIMES: u64 = 3

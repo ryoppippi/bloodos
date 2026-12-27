@@ -11,6 +11,7 @@ priv struct Task {
     context: Context = Context { pc: USER_IMAGE, sp: STACK_TOP }
     space: Space = Space {}
     quanta: u64 = 0
+    progress: u64 = 0
 }
 
 priv struct System {
@@ -55,4 +56,20 @@ priv fn choose(state: System, cursor: u64) -> Option<u64> {
         }
     }
     .None
+}
+
+priv fn inspect(state: System, slot: u64, field: u64) -> u64 {
+    if field == kernel.abi.SLOTS { return state.tasks.len() }
+    if slot >= state.tasks.len() { return 0 }
+    if field == kernel.abi.PID { return state.tasks[slot].pid }
+    if field == kernel.abi.PROGRAM { return state.tasks[slot].kind }
+    if field == kernel.abi.BLOCKED && !(state.tasks[slot].wait is .Ready) { return 1 }
+    if field == kernel.abi.SLICES { return state.tasks[slot].quanta }
+    if field == kernel.abi.PROGRESS { return state.tasks[slot].progress }
+    0
+}
+
+priv fn kill(mut state: System, caller: u64, target: u64) -> bool {
+    if caller != 1 || target <= 2 { return false }
+    remove(mut state, target)
 }
