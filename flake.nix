@@ -202,6 +202,31 @@
             ln -s ${samples}/mandelbrot.elf "$out/build/mandelbrot.elf"
             ln -s ${web}/bloodos.html "$out/build/bloodos.html"
           '';
+          release =
+            pkgs.runCommand "bloodos-release"
+              {
+                nativeBuildInputs = [ pkgs.zip ];
+                allowedReferences = [ ];
+              }
+              ''
+                export TZ=UTC LC_ALL=C
+                mkdir "$out"
+                cp -RL ${runner} bloodos
+                chmod -R u+w bloodos
+                cp ${samples}/{hello,upper}.elf bloodos/build/
+                cp -R ${sdk}/examples bloodos/
+                cp ${./web/THIRD_PARTY_NOTICES.txt} bloodos/THIRD_PARTY_NOTICES.txt
+                cp ${rust}/share/doc/rust/COPYRIGHT-library.html bloodos/
+                cp ${./docs/quickstart.md} bloodos/README.md
+                cp bloodos/build/bloodos.html "$out/"
+                (cd bloodos && find . -type f -print0 | sort -z | xargs -0 sha256sum) > manifest
+                mv manifest bloodos/SHA256SUMS
+                find bloodos -type f -exec chmod 644 {} +
+                chmod 755 bloodos/qemu.sh bloodos/sdk/*.sh
+                find bloodos -type f -exec touch -t 198001010000.00 {} +
+                find bloodos -type f | sort | zip -X -9 -q "$out/bloodos.zip" -@
+                (cd "$out" && sha256sum bloodos.html bloodos.zip > SHA256SUMS)
+              '';
           verify = pkgs.writeShellApplication {
             name = "bloodos-verify";
             runtimeInputs = tools ++ [
@@ -241,7 +266,13 @@
         {
           packages = {
             default = launch;
-            inherit image samples verify web;
+            inherit
+              image
+              samples
+              release
+              verify
+              web
+              ;
             proof =
               pkgs.runCommand "bloodos-supplementary-proofs"
                 {
@@ -279,6 +310,19 @@
               export PATH="${llvm.clang-unwrapped}/bin:$PATH"
             '';
           };
+          checks.release =
+            pkgs.runCommand "bloodos-release-tests"
+              {
+                nativeBuildInputs = [
+                  pkgs.nodejs_24
+                  pkgs.qemu
+                  pkgs.unzip
+                ];
+              }
+              ''
+                sh ${./test/release.sh} ${release}
+                touch "$out"
+              '';
           checks.verify = pkgs.runCommand "bloodos-verified" { } ''
             ${lib.getExe verify}
             touch "$out"
