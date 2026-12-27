@@ -44,3 +44,7 @@ export function serialReader(write, onFrame) {
     },
   }
 }
+
+export function demoCommands() {
+  return 'app\recho Blood on ARM64 | upper\rfault\rmem'
+}

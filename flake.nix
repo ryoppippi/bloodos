@@ -198,6 +198,7 @@
             ln -s ${image}/kernel.elf "$out/build/kernel.elf"
             ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
             ln -s ${samples}/http.elf "$out/build/http.elf"
+            ln -s ${samples}/mandelbrot.elf "$out/build/mandelbrot.elf"
             ln -s ${web}/bloodos.html "$out/build/bloodos.html"
           '';
           launch = pkgs.writeShellApplication {

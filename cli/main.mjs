@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { runApp, runShell } from './board.mjs'
+import { demo, runApp, runShell } from './board.mjs'
 import { compile, programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
 import { createLab } from './lab.mjs'
@@ -10,6 +10,7 @@ import { createLab } from './lab.mjs'
 const usage = `BloodOS • one ARM64 guest, two machines
 
   bloodos                         boot an empty QEMU guest
+  bloodos demo                    run the same session on QEMU and Wasm and compare
   bloodos shell [app]             attach an app, then type app at the prompt
     --restore FILE.bfs            restore a saved RAM directory at boot
     --save FILE.bfs               save on a clean halt to a new file
@@ -75,6 +76,13 @@ async function main() {
       (values.port !== undefined && command !== 'serve' && command !== 'lab') ||
       (command !== 'shell' && (values.save !== undefined || values.restore !== undefined)) ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)
+  if (command === 'demo') {
+    if (file !== undefined) throw new Error(usage)
+    const bytes = await demo()
+    process.stdout.write(bytes)
+    console.error('QEMU and Wasm matched all ' + bytes.length + ' UART bytes.')
+    return
+  }
   if (command === 'shell') return shell(file, values)
   if (command === 'build') {
     if (!file?.endsWith('.blood') || !values.output) throw new Error(usage)

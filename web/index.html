@@ -1223,7 +1223,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   });
 
   $('demo').addEventListener('click', function () {
-    command('app\recho Blood on ARM64 | upper\rfault\rmem');
+    command(demoCommands());
     if (finePointer.matches) focusKeyboard();
   });
   pauseButton.addEventListener('click', function () { setPaused(!paused); });

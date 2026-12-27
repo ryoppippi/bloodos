@@ -67,3 +67,15 @@ test('shell snapshots travel between boots without replacing a host file', () =>
     rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+test('the packaged demo checks the two boards against the same real session', () => {
+  const { stdout, stderr } = invoke(['demo'])
+  const log = stdout.toString()
+  assert.match(log, /Timer IRQ 30: ABABAB/)
+  assert.match(log, /@{40}/)
+  assert.match(log, /BLOOD ON ARM64\n/)
+  assert.match(log, /stopped\. Kernel read denied\./)
+  assert.match(log, /\n50\/64 pages free/)
+  assert.match(log, /\nPASS\n$/)
+  assert.match(stderr.toString(), new RegExp('QEMU and Wasm matched all ' + stdout.length + ' UART bytes'))
+})

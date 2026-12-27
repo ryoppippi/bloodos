@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bootRecord, serialReader } from '../web/boot.mjs'
+import { bootRecord, demoCommands, serialReader } from '../web/boot.mjs'
 import { createMachine } from '../web/vm.mjs'
 
 const root = join(import.meta.dirname, '..')
@@ -56,19 +56,22 @@ export function runShell(options) {
   })
 }
 
-function qemu(script, args, cwd) {
-  const child = spawnSync('sh', [script, ...args], { cwd, input: '', timeout: 15000, maxBuffer: 32768 })
+function qemu(script, args, cwd, input = '') {
+  const child = spawnSync('sh', [script, ...args], { cwd, input, timeout: 15000, maxBuffer: 32768 })
   if (child.error) throw child.error
   if (child.status !== 0) throw new Error(child.stderr.toString().trim() || 'QEMU stopped unexpectedly')
   return child.stdout
 }
 
-function emulate(record) {
+function emulate(record, keys = []) {
   const data = []
   const cpu = createMachine(readFileSync(join(root, 'build/machine.wasm')), readFileSync(kernel), byte => {
     if (data.length >= 32768) throw new Error('Guest result too large')
     data.push(byte)
   }, record)
+  for (const byte of keys) {
+    if (cpu.rx(byte) !== 1) throw new Error('Input exceeds the virtual UART capacity')
+  }
   for (let i = 0; i < 300; i++) {
     const status = cpu.step(100000)
     if (status === 2) return Buffer.from(data)
@@ -97,4 +100,19 @@ export async function runApp(program, input, wasm) {
     throw new Error(messages[status - 256] ?? 'Guest error ' + status)
   }
   return { status, output: result.subarray(2) }
+}
+
+export async function demo() {
+  const program = readFileSync(join(root, 'build/mandelbrot.elf'))
+  const record = bootRecord({ program })
+  const keys = Buffer.from(demoCommands() + '\rhalt\r')
+  const reference = await withBoot(record, (script, args, cwd) => qemu(script, args, cwd, keys))
+  const output = emulate(record, keys)
+  if (!output.equals(reference)) throw new Error('The two serial transcripts differ')
+  const log = output.toString('ascii')
+  if (!log.endsWith('\nPASS\n') || !log.includes('@'.repeat(40)) || !log.includes('\nBLOOD ON ARM64\n') ||
+      !log.includes('stopped. Kernel read denied.') || !log.includes('\n50/64 pages free')) {
+    throw new Error('The demo did not finish all guest checks')
+  }
+  return output
 }
