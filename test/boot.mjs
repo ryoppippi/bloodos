@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createFrontend } from '../web/frontend.mjs'
 import { test } from 'node:test'
 import { bootRecord, serialReader } from '../web/boot.mjs'
 
@@ -42,7 +44,42 @@ test('an explicit empty grant is distinct from a legacy boot and malformed lists
     assert.equal(header.readUInt32LE(4), 8)
     assert.equal(header.readUInt32LE(20), mask)
   }
-  for (const allow of [['input'], ['Input', 'Input'], null, 'Clock', ['']]) {
+  for (const allow of [['input'], ['Input', 'Input'], null, 'Clock', [''], Array(1), ['Input,Clock'], [null]]) {
     assert.throws(() => bootRecord({ allow }), /Expected/)
   }
+})
+
+test('the import-free console preserves edits and partial rows across packet boundaries', () => {
+  const module = new WebAssembly.Module(readFileSync('build/frontend.wasm'))
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const ui = createFrontend(module)
+  ui.reset()
+  assert.deepEqual(ui.edit('hellp', 'hello\n'), { bytes: Uint8Array.of(127, 111, 13), skipped: false })
+  assert.deepEqual(ui.edit('', '“Hi” 🩸'), { bytes: Uint8Array.from(Buffer.from('"Hi" ')), skipped: true })
+  assert.equal(ui.edit('a'.repeat(4096), 'b'.repeat(4096)).bytes.length, 8192)
+  assert.throws(() => ui.edit('', 'a'.repeat(4097)), /full/)
+  const rows = []
+  const receive = text => ui.receive(Buffer.from(text), row => rows.push(row))
+  assert.deepEqual(receive('ab\x1b['), { text: 'ab', column: 2 })
+  assert.deepEqual(receive('0m\rc\n'), { text: '', column: 0 })
+  assert.deepEqual(rows, ['cb'])
+  const tail = receive('x'.repeat(32769))
+  assert.equal(rows.length, 65)
+  assert.ok(rows.slice(1).every(row => row === 'x'.repeat(512)))
+  assert.deepEqual(tail, { text: 'x', column: 1 })
+  ui.reset()
+  assert.deepEqual(receive('ok'), { text: 'ok', column: 2 })
+})
+
+test('independent readers and successive boot records cannot leak data to one another', () => {
+  const frames = []
+  const a = serialReader(assert.fail, (tag, bytes) => frames.push([tag, ...bytes]))
+  const b = serialReader(assert.fail, (tag, bytes) => frames.push([tag, ...bytes]))
+  for (const byte of Buffer.from('\x1eR0')) a.push(byte)
+  for (const byte of Buffer.from('\x1eF1234\x1f')) b.push(byte)
+  for (const byte of Buffer.from('0\x1f')) a.push(byte)
+  assert.deepEqual(frames, [['F', 18, 52], ['R', 0]])
+  const full = bootRecord({ input: Uint8Array.of(1), files: Uint8Array.of(2), program: Uint8Array.of(3) })
+  assert.ok(bootRecord().subarray(4).every(b => b === 0))
+  assert.deepEqual([full[32], full[8192], full[16384]], [1, 2, 3])
 })

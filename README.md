@@ -1,6 +1,6 @@
 # BloodOS
 
-A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). Boot the **same kernel ELF** in QEMU or in a browser. A [second Blood program](machine/) emulates the AArch64 board in WebAssembly with no host imports. The shell, scheduler, page tables, pipes and applications all run inside the guest.
+A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). Boot the **same kernel ELF** in QEMU or in a browser. A [second Blood program](machine/) emulates the AArch64 board in WebAssembly with no host imports. A [separate Blood module](frontend/src) handles terminal state, keyboard edits, serial frames and boot records. The shell, scheduler, page tables, pipes and applications all run inside the guest.
 
 ```sh
 nix run . -- demo

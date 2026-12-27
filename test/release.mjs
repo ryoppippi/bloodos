@@ -30,6 +30,7 @@ function checkImages(directory, release) {
   }
   const images = {
     'kernel.elf': html.match(/var KERNEL_IMAGE = '([^']+)'/)[1],
+    'frontend.wasm': html.match(/var FRONTEND_IMAGE = '([^']+)'/)[1],
     'machine.wasm': html.match(/var MACHINE_IMAGE = '([^']+)'/)[1],
   }
   const examples = JSON.parse(html.match(/var EXAMPLES = (.+);/)[1])

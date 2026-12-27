@@ -138,12 +138,18 @@
             mkdir -p "$out"
             cp build/machine.wasm "$out/"
           '';
+          frontend = pkgs.runCommand "bloodos-frontend" { nativeBuildInputs = tools; } ''
+            ${setup}
+            cp -R ${./frontend} frontend
+            mkdir -p "$out"
+            (cd frontend && blood build frontend.main --target wasm32-unknown-unknown --emit cdylib --release -o "$out/frontend.wasm")
+          '';
           web = pkgs.runCommand "bloodos-web" { nativeBuildInputs = [ pkgs.nodejs_24 ]; } ''
             cp ${./LICENSE} LICENSE
             cp -R ${./web} web
             cp -R ${exampleSources}/examples examples
             mkdir -p build "$out"
-            cp ${samples}/*.elf ${image}/kernel.elf ${machine}/machine.wasm build/
+            cp ${samples}/*.elf ${image}/kernel.elf ${machine}/machine.wasm ${frontend}/frontend.wasm build/
             node web/pack.mjs
             cp build/bloodos.html "$out/"
           '';
@@ -214,12 +220,14 @@
               source [
                 ./cli
                 ./web/boot.mjs
+                ./web/frontend.mjs
                 ./web/vm.mjs
               ]
             }/. "$out/"
             cp -R ${sdk}/{sdk,src,runtime.S} "$out/"
             ln -s ${image}/kernel.elf "$out/build/kernel.elf"
             ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
+            ln -s ${frontend}/frontend.wasm "$out/build/frontend.wasm"
             ln -s ${samples}/http.elf "$out/build/http.elf"
             ln -s ${samples}/mandelbrot.elf "$out/build/mandelbrot.elf"
             ln -s ${web}/bloodos.html "$out/build/bloodos.html"
@@ -287,6 +295,8 @@
             inherit
               image
               samples
+              frontend
+              machine
               release
               verify
               web
@@ -366,7 +376,7 @@
                   ]
                 }/. .
                 mkdir -p build
-                cp ${image}/kernel.elf ${machine}/machine.wasm build/
+                cp ${image}/kernel.elf ${machine}/machine.wasm ${frontend}/frontend.wasm build/
                 cp ${samples}/*.elf build/
                 cp ${outputs.${system}.checks.guest}/{input.bin,serial.log} build/
                 nu --no-config-file test/machine.nu

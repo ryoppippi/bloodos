@@ -83,9 +83,7 @@ function installLab(examples) {
     return new Promise((resolve, reject) => {
       if (sequence === 0xffffffff) throw new Error('Reboot before exporting more files.')
       const id = sequence + 1
-      const request = new Uint8Array(5)
-      request[0] = 30
-      new DataView(request.buffer).setUint32(1, id)
+      const request = frontend.snapshotRequest(id)
       if (capture || paused || stopped() || !send(request)) {
         reject(new Error('Resume the guest and try saving RAM again.'))
         return
@@ -108,7 +106,7 @@ function installLab(examples) {
   function onFrame(tag, bytes) {
     if (tag === 'F' && bytes.length >= 9) return download('bloodos.bfs', bytes)
     if (tag !== 'S' || bytes.length < 13) throw new Error('Unexpected serial frame.')
-    const id = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0)
+    const id = frontend.snapshotId(bytes)
     if (capture?.id !== id) return
     capture.ready(bytes.subarray(4))
     capture = null

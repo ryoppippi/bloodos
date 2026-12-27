@@ -15,7 +15,7 @@ embed('<!--__NOTICES__-->', '<!--\n' + notices + '-->')
 const loader = readFileSync('web/vm.mjs', 'utf8').replace(/^export function /gm, 'function ')
 if (/<\/script/i.test(loader)) throw new Error('The loader would close its script element')
 embed('/*__BLOODOS_VM__*/', loader)
-const boot = readFileSync('web/boot.mjs', 'utf8').replace(/^export function /gm, 'function ')
+const boot = readFileSync('web/frontend.mjs', 'utf8').replace(/^export function /gm, 'function ')
 const lab = readFileSync('web/lab.js', 'utf8')
 if (/<\/script/i.test(boot + lab)) throw new Error('Script source would close its element')
 const examples = {}
@@ -28,6 +28,7 @@ for (const name of ['mandelbrot', 'hello', 'upper', 'http']) {
 embed('/*__BLOODOS_BOOT__*/', boot)
 embed('/*__BLOODOS_LAB__*/', lab)
 embed('__BLOODOS_EXAMPLES__', JSON.stringify(examples).replaceAll('<', '\\u003c'))
+embed('__FRONTEND_BASE64__', readFileSync('build/frontend.wasm').toString('base64'))
 embed('__MACHINE_BASE64__', readFileSync('build/machine.wasm').toString('base64'))
 embed('__KERNEL_BASE64__', readFileSync('build/kernel.elf').toString('base64'))
 

@@ -97,3 +97,9 @@ The QEMU device list excludes a disk, NIC, monitor and host shares. [The Wasm bo
 - Both listeners are local development tools. Any local process that can reach the lab can fetch its page. Use a trusted computer, avoid forwarding these ports and compile only trusted sources. The kernel's app policy is not a security boundary for the host compiler.
 
 See [verification](verification.md) for the exact properties tested and unproved assumptions.
+
+## Console
+
+The page embeds [two Blood programs](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for line editing, ANSI filtering, framing, snapshot sequence numbers and boot records. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
+
+The terminal accepts printable ASCII, wraps at 512 columns and keeps escape state across packets. A completed line belongs to the host transcript. Clearing the display keeps the editable row and rebooting starts a fresh row. The guest retains control of its command history and editing rules.
