@@ -48,6 +48,12 @@ test('resuming with CRLF preserves a draft and Ctrl+D belongs to the foreground 
   assert.match(out, /50\/64 pages free/)
 })
 
+test('a physical CRLF consumes just one Enter even at the inner prompt', () => {
+  const out = boards('nest\r\necho first\r\n\necho second\r\nhalt\r\n\necho outer\r\nhalt\r\n')
+  assert.match(out, /\| blood> echo first\n\| first\n\| blood> \n\| blood> echo second\n\| second\n/)
+  assert.match(out, /Board powered off\.\nblood> \nblood> echo outer\nouter\n/)
+})
+
 test('a survivor can fork again and freeing the last board discards its RAM', () => {
   const out = boards('nest\rwrite x one\r\x1afork 3\rnest 4\rwrite x two\r\x1akill 3\r' +
     'fork 4\rnest 5\rwrite x three\rcat x\r\x1anest 4\rcat x\rhalt\rkill 5\r' +

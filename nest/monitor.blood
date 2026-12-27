@@ -14,12 +14,14 @@ pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
     let line: [u8; 128] = [0; 128]
     let length = 0u64
     let prefix = true
+    let pending = 0u64
     while true {
         let remaining = 4096u32
         let status = run_until_output(mut b, mut ram, mut remaining)
         if b.devices.output != 0 {
             let byte = (b.devices.output & 255).to_u64()
             b.devices.output = 0
+            if byte != 8 && byte != 10 && (byte < 32 || byte > 126) { continue }
             if prefix {
                 Console.write('|')
                 Console.write(' ')
@@ -37,14 +39,17 @@ pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
         }
         if status == 2 {
             // The outer shell owns any lookahead left when the board powers off.
-            if b.devices.len != 0 { return 256 + pop(mut b.devices).to_u64() }
+            if b.devices.len != 0 { return 256 + pending }
             return 0
         }
         if status > 2 { return 1 }
         if b.devices.len == 0 {
             let byte = Console.read(if status == 1 { 0u64 } else { 1u64 })
-            if byte < 256 { let _ = receive(mut b.devices, byte.to_u8()) }
-            else if byte == 257 && !prefix {
+            if byte < 256 {
+                // The outer keyboard has paired CRLF. Preserve the original byte for any lookahead.
+                pending = byte
+                let _ = receive(mut b.devices, if byte == '\r' { '\n' } else { byte.to_u8() })
+            } else if byte == 257 && !prefix {
                 Console.write('|')
                 Console.write(' ')
                 for c in line[..length] { Console.write(c.to_u64()) }
