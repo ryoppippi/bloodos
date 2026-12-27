@@ -88,3 +88,14 @@ test "case filters change only ASCII letters and copy preserves all bytes" {
         else { assert lower == byte }
     }
 }
+
+test "PID:NAME names a source and never a destination" {
+    let good: [u8] = "3:world"
+    assert board_file(good) is .Some(colon) && colon == 1
+    for text in ["world", ":world", "3:", "x:world", "3:a:b", "3:a/b", "3 :a"] {
+        assert board_file(text) is .None
+    }
+    assert pipeline("cat 3:world | upper > note") is .Some(_)
+    assert pipeline("wc -c < 4:note") is .Some(_)
+    assert pipeline("cat note > 3:world") is .None
+}

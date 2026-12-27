@@ -45,6 +45,21 @@ priv fn stage_kind(name: [u8], args: [u8]) -> Option<u64> {
     .None
 }
 
+// PID:NAME reads from the board with that PID.
+priv fn board_file(text: [u8]) -> Option<u64> {
+    for i in 0..text.len() {
+        if text[i] == ':' {
+            if decimal(text[..i]) is .None || !kernel.abi.valid_name(text[i + 1..]) { return .None }
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn valid_source(text: [u8]) -> bool {
+    kernel.abi.valid_name(text) || board_file(text) is .Some(_)
+}
+
 priv fn pipeline(line: [u8]) -> Option<Pipeline> {
     let plan = Pipeline {}
     let pos = 0u64
@@ -59,7 +74,7 @@ priv fn pipeline(line: [u8]) -> Option<Pipeline> {
         if same(name, "echo") || (same(name, "cat") && args.len() != 0) {
             if stage != 0 { return .None }
             plan.literal = same(name, "echo")
-            if !plan.literal && !kernel.abi.valid_name(args) { return .None }
+            if !plan.literal && !valid_source(args) { return .None }
             plan.start = start
             plan.end = end
             plan.kinds = kernel.abi.COPY
@@ -72,7 +87,7 @@ priv fn pipeline(line: [u8]) -> Option<Pipeline> {
             plan.start = skip_spaces(line, pos + 1)
             pos = segment_end(line, plan.start)
             plan.end = trim_end(line, plan.start, pos)
-            if !kernel.abi.valid_name(line[plan.start..plan.end]) { return .None }
+            if !valid_source(line[plan.start..plan.end]) { return .None }
         }
         if pos == line.len() { return .Some(plan) }
         if line[pos] == '>' {

@@ -1,0 +1,90 @@
+namespace kernel
+
+// Ask another BloodOS for its directory with the request a browser sends on a live console.
+priv const PULL_KEYS: u64 = 5
+priv const FRAME: u8 = 30
+priv const FRAME_END: u8 = 31
+
+@derive(Copy)
+priv enum Reply { Waiting, Complete, Broken }
+
+priv struct Pull {
+    pid: u64 = 0
+    keys: u64 = 0
+    open: bool = false
+    digits: u64 = 0
+    good: bool = false
+    data: [u8; 4352] = [0; 4352]
+}
+
+priv fn next_request(mut pull: Pull) -> u64 {
+    pull.keys -= 1
+    if pull.keys == PULL_KEYS - 1 { return FRAME.to_u64() }
+    if pull.keys == 0 { 1 } else { 0 }
+}
+
+priv fn hex_value(byte: u8) -> Option<u8> {
+    if byte >= '0' && byte <= '9' { return .Some(byte - '0') }
+    if byte >= 'a' && byte <= 'f' { return .Some(byte - 'a' + 10) }
+    .None
+}
+
+// A reply is S, the request number and the archive, all in hex. Other frames are not for us.
+priv fn accept(mut pull: Pull, byte: u8) -> Reply {
+    if byte == FRAME {
+        pull.open = true
+        pull.digits = 0
+        pull.good = true
+        return .Waiting
+    }
+    if !pull.open { return .Waiting }
+    if byte == FRAME_END {
+        pull.open = false
+        if pull.digits < 9 { return .Waiting }
+        return if pull.good && pull.digits % 2 == 1 { .Complete } else { .Broken }
+    }
+    let header: [u8] = "S00000001"
+    let at = pull.digits
+    if at < header.len() {
+        if byte != header[at] { pull.open = false; return .Waiting }
+        pull.digits += 1
+        return .Waiting
+    }
+    pull.digits += 1
+    let index = (at - header.len()) / 2
+    let .Some(value) = hex_value(byte) else { pull.good = false; return .Waiting }
+    if index >= pull.data.len() { pull.good = false; return .Waiting }
+    pull.data[index] = if at % 2 == 1 { value << 4 } else { pull.data[index] | value }
+    .Waiting
+}
+
+priv fn start_pull(mut state: System, mut session: Session, pid: u64) -> u64 {
+    if run_board(mut state, pid) != pid { return kernel.abi.BAD_BOARD }
+    let .Some(slot) = locate(state, pid) else { return kernel.abi.BAD_BOARD }
+    if state.tasks[slot].wait is .Console { wake(mut state.tasks[slot], kernel.abi.EOF) }
+    session.pull = Pull { pid, keys: PULL_KEYS }
+    session.pulled = Files {}
+    state.tasks[0].wait = .Reply
+    0
+}
+
+priv fn end_pull(mut state: System, mut session: Session, status: u64) {
+    session.pull.pid = 0
+    if state.tasks[0].wait is .Reply { wake(mut state.tasks[0], status) }
+}
+
+priv fn receive_frame(mut state: System, mut session: Session, byte: u8) {
+    match accept(mut session.pull, byte) {
+        .Waiting => {}
+        .Broken => end_pull(mut state, mut session, kernel.abi.BAD_FRAME)
+        .Complete => {
+            let size = (session.pull.digits - 9) / 2
+            let .Some(files) = decode_files(session.pull.data[..size]) else {
+                end_pull(mut state, mut session, kernel.abi.BAD_FRAME)
+                return
+            }
+            session.pulled = move files
+            end_pull(mut state, mut session, 0)
+        }
+    }
+}

@@ -76,6 +76,9 @@ priv fn show_status(status: u64) needs { Syscall } {
     else if status == kernel.abi.NO_OUTPUT { write("Output denied.\n") }
     else if status == kernel.abi.NO_CLOCK { write("Clock denied.\n") }
     else if status == kernel.abi.NO_SCHEDULE { write("Schedule denied.\n") }
+    else if status == kernel.abi.BAD_BOARD { write("No such board. Try ps.\n") }
+    else if status == kernel.abi.LOST_BOARD { write("The board stopped before it answered.\n") }
+    else if status == kernel.abi.BAD_FRAME { write("The board sent a damaged directory.\n") }
     else if status == kernel.abi.MISSING { write("File not found.\n") }
     else if status == kernel.abi.BAD_NAME { write("Use 1-16 letters, digits, . - _\n") }
     else if status == kernel.abi.TOO_LONG { write("Limit is 512 bytes per file.\n") }
@@ -110,6 +113,14 @@ priv fn request_file(op: u64, name: [u8]) -> u64 needs { Syscall } {
     let words: [u64; 2] = [0; 2]
     for i in 0..name.len() { words[i / 8] |= name[i].to_u64() << ((i % 8) * 8) }
     Syscall.call(op, words[0], words[1])
+}
+
+priv fn fetch(source: [u8]) -> u64 needs { Syscall } {
+    let .Some(colon) = board_file(source) else { return request_file(kernel.abi.FETCH, source) }
+    let .Some(pid) = decimal(source[..colon]) else { return kernel.abi.BAD_NAME }
+    let status = Syscall.call(kernel.abi.PULL, pid, 0)
+    if status != 0 { return status }
+    request_file(kernel.abi.FETCH_PULLED, source[colon + 1..])
 }
 
 priv fn list_files() needs { Syscall } {
@@ -157,7 +168,7 @@ priv fn run_pipeline(line: [u8]) needs { Syscall } {
         let _ = Syscall.call(kernel.abi.STAGE, 10, 0)
         staged = 1
     } else if plan.end != 0 {
-        let status = request_file(kernel.abi.FETCH, line[plan.start..plan.end])
+        let status = fetch(line[plan.start..plan.end])
         if status != 0 { show_status(status); return }
         staged = 1
     }
@@ -201,7 +212,7 @@ priv fn command(line: [u8], mut keyboard: Keyboard) -> bool needs { Syscall } {
         write("echo TEXT    print a line\n")
         write("write F TXT  save a RAM file\n")
         write("ls           list RAM files\n")
-        write("cat F        read a file\n")
+        write("cat F        read a file, PID:F from a board\n")
         write("rm F         remove a file\n")
         write("halt         power off\n")
     } else if same(line, "snapshot") {
@@ -213,7 +224,7 @@ priv fn command(line: [u8], mut keyboard: Keyboard) -> bool needs { Syscall } {
         same(name, "wc") || same(line, "cat") || segment_end(line, 0) != line.len() {
         run_pipeline(line)
     } else if same(name, "cat") {
-        let status = request_file(kernel.abi.FETCH, args)
+        let status = fetch(args)
         if status == 0 { print_output() } else { show_status(status) }
     } else if same(name, "rm") {
         let status = request_file(kernel.abi.REMOVE, args)

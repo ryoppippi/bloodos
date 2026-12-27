@@ -24,7 +24,7 @@ uptime       guest clock
 echo TEXT    print a line
 write F TXT  save a RAM file
 ls           list RAM files
-cat F        read a file
+cat F        read a file, PID:F from a board
 rm F         remove a file
 halt         power off
 blood> echo hellp\b \bo

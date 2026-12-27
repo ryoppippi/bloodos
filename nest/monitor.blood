@@ -7,7 +7,12 @@ priv extern service Console {
 
 @c_fn("board_main", signal_safe: true)
 pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
-    let entry = load_elf(mut ram, image, "", 0x1000000)
+    // Boot record version 1 with the live console flag, so the inner shell answers directory requests.
+    let record: [u8; 32] = [0; 32]
+    let magic: [u8] = "BOS1"
+    for i in 0..magic.len() { record[i] = magic[i] }
+    record[4] = 4
+    let entry = load_elf(mut ram, image, record, 0x1000000)
     if entry < BASE.to_u32() { return 1 }
     let b = Board {}
     reset(mut b, entry)
@@ -16,12 +21,18 @@ pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
     let length = 0u64
     let prefix = true
     let pending = 0u64
+    let framed = false
     while true {
         let remaining = 4096u32
         let status = run_until_output(mut b, mut ram, mut remaining)
         if b.devices.output != 0 {
             let byte = (b.devices.output & 255).to_u64()
             b.devices.output = 0
+            if framed || byte == 30 {
+                framed = byte != 31
+                Console.write(byte)
+                continue
+            }
             if byte != 8 && byte != 10 && (byte < 32 || byte > 126) { continue }
             if prefix {
                 Console.write('|')

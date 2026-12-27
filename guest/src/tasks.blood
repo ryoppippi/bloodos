@@ -1,7 +1,7 @@
 namespace kernel
 
 @derive(Copy)
-priv enum Wait { Ready, Input, Console, Message, Child(u64), Pipeline, PipeRead, PipeWrite(u8), Exited(u64) }
+priv enum Wait { Ready, Input, Console, Message, Child(u64), Pipeline, PipeRead, PipeWrite(u8), Exited(u64), Reply }
 
 priv struct Task {
     messages: Mailbox = Mailbox {}
@@ -12,6 +12,7 @@ priv struct Task {
     space: Space = Space {}
     board: BoardMap = BoardMap {}
     live: bool = false
+    framed: bool = false
     log: Log = Log {}
     quanta: u64 = 0
     progress: u64 = 0

@@ -10,6 +10,8 @@ priv struct Session {
     boot: Boot
     program: Program = Program { entry: 0 }
     files: Files = Files {}
+    pulled: Files = Files {}
+    pull: Pull = Pull {}
     job: Job = Job {}
     input: Bytes = Bytes {}
     output: Bytes = Bytes {}

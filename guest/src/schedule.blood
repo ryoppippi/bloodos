@@ -14,7 +14,7 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
     let extra = state.tasks[slot].context.x[2]
     let pid = state.tasks[slot].pid
     if state.tasks[slot].kind == kernel.abi.BOARD {
-        return board_service(mut state, slot, op, arg)
+        return board_service(mut state, mut session, slot, op, arg)
     }
     if state.tasks[slot].kind == kernel.abi.APP {
         return app_service(mut state, mut session, slot, op, arg)
@@ -34,6 +34,10 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
         if op == kernel.abi.SPAWN && arg == kernel.abi.BOARD { return board_start(mut state, extra) }
         if op == kernel.abi.FORK_BOARD { return fork_board(mut state, arg) }
         if op == kernel.abi.RUN_BOARD { return run_board(mut state, arg) }
+        if op == kernel.abi.PULL { return start_pull(mut state, mut session, arg) }
+        if op == kernel.abi.FETCH_PULLED {
+            return file_call(mut session.pulled, mut session.output, kernel.abi.FETCH, arg, extra)
+        }
         if op == kernel.abi.CONNECT { return attach(mut state, arg, extra) }
         if op == kernel.abi.BOOT_FLAGS { return session.boot.flags }
         if op == kernel.abi.EXEC { return execute(mut state, mut session, arg, extra) }
@@ -122,6 +126,7 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                     let status = if stage || state.tasks[slot].kind == kernel.abi.BOARD { kernel.abi.FAULTED }
                         else if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
                     if !stop(mut state, mut session.job, slot, status) { return false }
+                    if session.pull.pid == pid { end_pull(mut state, mut session, kernel.abi.LOST_BOARD) }
                     break
                 }
                 .Call => {
@@ -140,6 +145,7 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                             else if code != 0 { status = kernel.abi.FAULTED }
                         }
                         if !stop(mut state, mut session.job, slot, status) { return false }
+                        if session.pull.pid == pid { end_pull(mut state, mut session, kernel.abi.LOST_BOARD) }
                         break
                     }
                     let result = syscall(mut state, mut session, slot)

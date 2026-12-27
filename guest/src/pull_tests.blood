@@ -1,0 +1,89 @@
+namespace kernel
+
+priv fn feed_reply(mut pull: Pull, text: [u8]) -> Reply {
+    let result: Reply = .Waiting
+    for byte in text { result = accept(mut pull, byte) }
+    result
+}
+
+priv fn hex_digit(value: u8) -> u8 { if value < 10 { '0' + value } else { 'a' + value - 10 } }
+
+priv fn feed_archive(mut pull: Pull, bytes: [u8]) -> Reply {
+    let _ = accept(mut pull, FRAME)
+    let _ = feed_reply(mut pull, "S00000001")
+    for byte in bytes {
+        let _ = accept(mut pull, hex_digit(byte >> 4))
+        let _ = accept(mut pull, hex_digit(byte & 15))
+    }
+    accept(mut pull, FRAME_END)
+}
+
+test "the request reaches the inner shell in the order its keyboard expects" {
+    let pull = Pull { pid: 3, keys: PULL_KEYS }
+    for expected in [30u64, 0, 0, 0, 1] { assert next_request(mut pull) == expected }
+    assert pull.keys == 0
+}
+
+test "a full directory crosses the frame without losing a byte" {
+    let files = Files {}
+    let data: [u8; 512] = [0; 512]
+    for i in 0..data.len() { data[i] = (i & 255).to_u8() }
+    for name in ["a", "b", "c", "d", "e", "f", "g", "sixteen-letters."] {
+        assert store(mut files, name, data) is .Saved
+    }
+    let bytes: [u8; 8192] = [0; 8192]
+    let size = encode_files(files, mut bytes)
+    let pull = Pull { pid: 3 }
+    assert feed_archive(mut pull, bytes[..size]) is .Complete
+    assert (pull.digits - 9) / 2 == size
+    let .Some(copy) = decode_files(pull.data[..size]) else { assert false; return }
+    let .Some(last) = lookup(copy, "sixteen-letters.") else { assert false; return }
+    assert copy.items[last].size == 512 && copy.items[last].data[511] == 255
+}
+
+test "frames for someone else leave the request open" {
+    let pull = Pull { pid: 3 }
+    assert feed_reply(mut pull, "stray text") is .Waiting
+    for text in ["F42465331", "S0000000200", "R0000", ""] {
+        let _ = accept(mut pull, FRAME)
+        let _ = feed_reply(mut pull, text)
+        assert accept(mut pull, FRAME_END) is .Waiting
+    }
+    assert feed_archive(mut pull, "ok") is .Complete
+}
+
+test "a damaged reply ends the request" {
+    for text in ["S000000014", "S000000014G", "S0000000142 6"] {
+        let pull = Pull { pid: 3 }
+        let _ = accept(mut pull, FRAME)
+        let _ = feed_reply(mut pull, text)
+        assert accept(mut pull, FRAME_END) is .Broken
+    }
+    let long = Pull { pid: 3 }
+    let bytes: [u8; 4353] = [65; 4353]
+    assert feed_archive(mut long, bytes) is .Broken
+}
+
+test "a request wakes an idle board, holds the shell and reports how it ended" {
+    let state = System {}
+    let session = Session { boot: Boot {} }
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert claim(mut state, kernel.abi.BOARD) == 3
+    assert start_pull(mut state, mut session, 2) == kernel.abi.BAD_BOARD
+    assert start_pull(mut state, mut session, 3) == kernel.abi.BAD_BOARD
+    assert state.tasks[0].wait is .Ready && session.pull.pid == 0
+    state.tasks[2].wait = .Console
+    assert start_pull(mut state, mut session, 3) == 0
+    assert state.tasks[2].live && state.tasks[2].wait is .Ready && state.tasks[0].wait is .Reply
+    end_pull(mut state, mut session, kernel.abi.LOST_BOARD)
+    assert state.tasks[0].wait is .Ready && state.tasks[0].context.x[0] == kernel.abi.LOST_BOARD
+    assert session.pull.pid == 0
+    state.tasks[2].wait = .Console
+    assert start_pull(mut state, mut session, 3) == 0
+    assert state.tasks[2].context.x[0] == kernel.abi.EOF
+    for byte in [30u8, 'S', '0', '0', '0', '0', '0', '0', '0', '1', '4', 31] {
+        receive_frame(mut state, mut session, byte)
+    }
+    assert state.tasks[0].wait is .Ready && state.tasks[0].context.x[0] == kernel.abi.BAD_FRAME
+}

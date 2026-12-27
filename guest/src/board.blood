@@ -56,6 +56,7 @@ priv fn fork_board(mut state: System, pid: u64) -> u64 needs { Mmu } {
     state.tasks[slot].context = state.tasks[parent].context.clone()
     state.tasks[slot].wait = state.tasks[parent].wait
     state.tasks[slot].live = state.tasks[parent].live
+    state.tasks[slot].framed = state.tasks[parent].framed
     state.tasks[slot].log = state.tasks[parent].log.clone()
     state.tasks[parent].board.frozen = BOARD_MASK
     state.tasks[slot].board = state.tasks[parent].board
@@ -109,14 +110,24 @@ priv fn request_key(mut state: System, slot: u64, poll: u64) -> bool {
     true
 }
 
-priv fn board_service(mut state: System, slot: u64, op: u64, arg: u64) -> u64 needs { Mmio } {
+priv fn board_service(mut state: System, mut session: Session, slot: u64, op: u64, arg: u64) -> u64 needs { Mmio } {
+    let pulling = session.pull.pid != 0 && session.pull.pid == state.tasks[slot].pid
     if op == kernel.abi.READ && state.tasks[slot].live {
         if arg > 1 { return 0 }
+        if pulling && session.pull.keys != 0 { return next_request(mut session.pull) }
+        // The inner shell is idle, so it has already dealt with the request. No reply can follow.
+        if arg == 0 && pulling { end_pull(mut state, mut session, kernel.abi.BAD_FRAME) }
         if arg == 0 { state.tasks[slot].wait = .Console }
         return kernel.abi.EOF
     }
     if op == kernel.abi.READ {
         let _ = request_key(mut state, slot, arg)
+    }
+    if op == kernel.abi.WRITE && (state.tasks[slot].framed || arg == FRAME.to_u64()) && arg < 256 {
+        // Frames carry data. They never reach the terminal, whether or not anyone asked for them.
+        state.tasks[slot].framed = arg != FRAME_END.to_u64()
+        if pulling { receive_frame(mut state, mut session, arg.to_u8()) }
+        return 1
     }
     if op == kernel.abi.WRITE && (arg == 8 || arg == 10 || (arg >= 32 && arg <= 126)) {
         if state.tasks[slot].live { record(mut state.tasks[slot].log, arg.to_u8()) }
