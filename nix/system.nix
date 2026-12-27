@@ -97,7 +97,7 @@ in
               trap 'rm -rf "$stage"' EXIT
               cp -R ${deps}/. "$stage"
               chmod -R u+w "$stage"
-              ${pkgs.coreutils}/bin/mv -Tn "$stage" "$BLOOD_PKG_CACHE"
+              ${pkgs.coreutils}/bin/mv -T --update=none "$stage" "$BLOOD_PKG_CACHE"
             )
           fi
         fi
