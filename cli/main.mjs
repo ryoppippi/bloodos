@@ -1,9 +1,8 @@
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { serviceMask } from '../web/boot.mjs'
-import { demo, runApp, runShell, witness } from './board.mjs'
 import { compile, programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
 import { createLab } from './lab.mjs'
@@ -44,7 +43,7 @@ function terminal(text) {
   return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '?')
 }
 
-async function shell(file, { restore, save, wasm, allow }) {
+async function shell(file, { restore, save, wasm, allow }, runShell) {
   if (save !== undefined && (!save || lstatSync(save, { throwIfNoEntry: false }))) {
     throw new Error('Choose a new snapshot path. The destination is empty or already exists.')
   }
@@ -87,6 +86,22 @@ async function main() {
     if (!['shell', 'serve', 'run'].includes(command)) throw new Error(usage)
     if (values.allow.length !== 1) throw new Error('Specify --allow only once')
     values.allow = values.allow[0] === 'none' ? [] : values.allow[0].split(',')
+  }
+  if (command === 'build') {
+    if (!file?.endsWith('.blood') || !values.output) throw new Error(usage)
+    writeFileSync(values.output, await programFrom(file), { flag: 'wx', mode: 0o600 })
+    return
+  }
+  if (!['run', 'shell', 'witness', 'demo', 'lab', 'serve'].includes(command)) throw new Error(usage)
+  const builder = process.env.BLOODOS_BUILDER
+  if (builder) {
+    execFileSync(builder, ['prepare', command], {
+      cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'ignore', 'inherit'],
+    })
+  }
+  const { demo, runApp, runShell, witness } = await import('./board.mjs')
+  if (values.allow !== undefined) {
+    const { serviceMask } = await import('../web/boot.mjs')
     serviceMask(values.allow)
   }
   if (command === 'witness') {
@@ -110,12 +125,7 @@ async function main() {
     console.error('QEMU and Wasm matched all ' + bytes.length + ' UART bytes.')
     return
   }
-  if (command === 'shell') return shell(file, values)
-  if (command === 'build') {
-    if (!file?.endsWith('.blood') || !values.output) throw new Error(usage)
-    writeFileSync(values.output, await programFrom(file), { flag: 'wx', mode: 0o600 })
-    return
-  }
+  if (command === 'shell') return shell(file, values, runShell)
   if (command === 'lab') {
     if (file !== undefined) throw new Error(usage)
     const html = readFileSync(join(import.meta.dirname, '../build/bloodos.html'), 'utf8')
@@ -129,7 +139,6 @@ async function main() {
       return result.output
     }), values.port)
   }
-  if (command !== 'run') throw new Error(usage)
   const input = await standardInput()
   const { status, output } = await runApp(await programFrom(file), input, values.wasm, values.allow)
   process.stdout.write(process.stdout.isTTY ? terminal(output.toString()) : output)

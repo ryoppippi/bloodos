@@ -23,6 +23,28 @@ test('the launcher accepts piped bytes on QEMU and Wasm', () => {
   }
 })
 
+test('preparation follows the parsed command with options in either order', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloodos-prepare-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const builder = join(dir, 'builder')
+  const stub = [
+    '#!' + process.execPath,
+    "console.error(...process.argv.slice(2))",
+    'process.exitCode = 1',
+  ]
+  writeFileSync(builder, stub.join('\n'), { mode: 0o700 })
+  for (const name of ['serve', 'lab']) {
+    for (const args of [[name, '--port', '0'], ['--port', '0', name], ['--port=0', name]]) {
+      const result = spawnSync(process.execPath, [cli, ...args], {
+        cwd: dir, env: { ...process.env, BLOODOS_BUILDER: builder }, encoding: 'utf8', timeout: 5000,
+      })
+      assert.ifError(result.error)
+      assert.equal(result.status, 1)
+      assert.equal(result.stderr.split('\n')[0], 'prepare ' + name)
+    }
+  }
+})
+
 test('the SDK builds outside a checkout, rejects accidental replacement and propagates guest status', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'blood os, '))
   try {
