@@ -1,0 +1,54 @@
+namespace frontend
+
+priv fn add_keys(mut out: [u8], offset: u64, text: [u8]) -> u64 {
+    for i in 0..text.len() { out[offset + i] = text[i] }
+    offset + text.len()
+}
+
+@export("witness_keys")
+pub fn witness_keys(existing: u32, mut out: [u8]) -> u32 {
+    if out.len() < 160 || existing > 1 { return 0 }
+    let n = add_keys(mut out, 0, "write a")
+    if existing == 1 { n = add_keys(mut out, n, " x") }
+    n = add_keys(mut out, n, "\rwrite b 12345678\r")
+    for _ in 0..6 { n = add_keys(mut out, n, "cat b >> b\r") }
+    n = add_keys(mut out, n, "cat b >> a\rls\rcat a")
+    if existing == 0 { n = add_keys(mut out, n, " | wc -c") }
+    add_keys(mut out, n, "\rhalt\r").to_u32()
+}
+
+priv fn ends_with(serial: [u8], suffix: [u8]) -> bool {
+    serial.len() >= suffix.len() && std.slice.eq<u8>(serial[serial.len() - suffix.len()..], suffix)
+}
+
+priv const FULL: str = "blood> cat b >> a\nblood> ls\na  512 B\nb  512 B\nblood> cat a | wc -c\n512\nblood> halt\nPASS\n"
+priv const KEPT: str = "blood> cat b >> a\nLimit is 512 bytes per file.\nblood> ls\na  1 B\nb  512 B\nblood> cat a\nx\nblood> halt\nPASS\n"
+priv const LOST: str = "blood> cat b >> a\nLimit is 512 bytes per file.\nblood> ls\na  0 B\nb  512 B\nblood> cat a\nblood> halt\nPASS\n"
+priv const SAME: u32 = 0xffffffff
+priv const INVALID: u32 = 0xfffffffe
+
+@export("witness_size")
+pub fn witness_size(serial: [u8]) -> u32 {
+    if ends_with(serial, KEPT) { return 1 }
+    if ends_with(serial, LOST) { return 0 }
+    if ends_with(serial, FULL) { return 512 }
+    0xffffffff
+}
+
+priv fn first_difference(left: [u8], right: [u8]) -> u32 {
+    let n = if left.len() < right.len() { left.len() } else { right.len() }
+    for i in 0..n {
+        if left[i] != right[i] { return i.to_u32() }
+    }
+    if left.len() == right.len() { SAME } else { n.to_u32() }
+}
+
+@export("witness_compare")
+pub fn witness_compare(left: [u8], right: [u8], existing: u32) -> u32 {
+    let first = first_difference(left, right)
+    if existing == 0 && first == SAME && ends_with(left, FULL) { return SAME }
+    if existing != 1 || !ends_with(left, KEPT) || !ends_with(right, LOST) { return INVALID }
+    let start = left.len() - KEPT.len()
+    if start != right.len() - LOST.len() || first.to_u64() < start { return INVALID }
+    first
+}

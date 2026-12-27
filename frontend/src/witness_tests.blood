@@ -1,0 +1,31 @@
+namespace frontend
+
+test "the counterexample uses only literal serial keys and six doublings" {
+    let keys: [u8; 160] = [0; 160]
+    assert witness_keys(2, mut keys) == 0
+    assert witness_keys(1, mut keys[..12]) == 0
+    let n = witness_keys(1, mut keys).to_u64()
+    assert std.slice.eq<u8>(keys[..n], "write a x\rwrite b 12345678\rcat b >> b\rcat b >> b\rcat b >> b\rcat b >> b\rcat b >> b\rcat b >> b\rcat b >> a\rls\rcat a\rhalt\r")
+    let m = witness_keys(0, mut keys).to_u64()
+    assert ends_with(keys[..m], "cat a | wc -c\rhalt\r")
+}
+
+test "a replay needs the refusal, the file listing, a matching read and clean shutdown" {
+    assert witness_size("a  1 B\n") == 0xffffffff
+    assert witness_size("blood> cat b >> a\nLimit is 512 bytes per file.\nblood> ls\na  1 B\nb  512 B\nblood> cat a\ny\nblood> halt\nPASS\n") == 0xffffffff
+    assert witness_size("blood> cat b >> a\nLimit is 512 bytes per file.\nblood> ls\na  1 B\nb  512 B\nblood> cat a\nx\nblood> halt\nPASS\n") == 1
+    assert first_difference("ab", "abb") == 2
+    assert first_difference("bb", "ba") == 1
+    assert first_difference("abc", "abc") == 0xffffffff
+}
+
+test "the append must be the first observable difference" {
+    assert witness_compare(KEPT, LOST, 1) == first_difference(KEPT, LOST)
+    assert witness_compare(LOST, KEPT, 1) == INVALID
+    assert witness_compare(KEPT, LOST, 0) == INVALID
+    assert witness_compare("A$KEPT", "B$LOST", 1) == INVALID
+    assert witness_compare("A$KEPT", LOST, 1) == INVALID
+    assert witness_compare(FULL, FULL, 0) == SAME
+    assert witness_compare(FULL, FULL, 1) == INVALID
+    assert witness_compare(FULL, "B$FULL", 0) == INVALID
+}

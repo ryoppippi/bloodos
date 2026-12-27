@@ -120,7 +120,27 @@ export function createFrontend(module) {
     return id
   }
 
+  function witnessKeys(existing) {
+    const n = core.witness_keys(Number(existing), outgoing, 160)
+    if (!n) throw new Error('Expected an empty file or one initial byte')
+    return memory.slice(outgoing, outgoing + n)
+  }
+
+  function witnessResult(normal, changed, existing) {
+    if (normal.length > 8192 || changed.length > 8192) throw new Error('Unexpected replay output')
+    memory.set(normal, before)
+    memory.set(changed, after)
+    const left = core.witness_size(before, normal.length)
+    const right = core.witness_size(after, changed.length)
+    const first = core.witness_compare(before, normal.length, after, changed.length, Number(existing))
+    if (first === -2) {
+      throw new Error('The kernels did not reproduce the checked file behaviour')
+    }
+    return { left, right, first }
+  }
+
   return { serviceMask, bootRecord, serialReader, receive, edit, snapshotRequest, snapshotId,
+    witnessKeys, witnessResult,
     reset: () => core.terminal_reset(terminal) }
 }
 

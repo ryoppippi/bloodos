@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createFrontend } from '../web/frontend.mjs'
 import { test } from 'node:test'
-import { bootRecord, serialReader } from '../web/boot.mjs'
+import { bootRecord, serialReader, witnessKeys, witnessResult } from '../web/boot.mjs'
 
 test('boot sections stay disjoint at capacity', () => {
   const program = Buffer.alloc(131072, 0x7f)
@@ -82,4 +82,18 @@ test('independent readers and successive boot records cannot leak data to one an
   const full = bootRecord({ input: Uint8Array.of(1), files: Uint8Array.of(2), program: Uint8Array.of(3) })
   assert.ok(bootRecord().subarray(4).every(b => b === 0))
   assert.deepEqual([full[32], full[8192], full[16384]], [1, 2, 3])
+})
+
+test('replay refuses a missing counterexample, an unrelated difference or incomplete serial output', () => {
+  const end = Buffer.from('blood> cat b >> a\nLimit is 512 bytes per file.\nblood> ls\na  1 B\nb  512 B\nblood> cat a\nx\nblood> halt\nPASS\n')
+  const damaged = Buffer.from(end.toString().replace('1 B', '0 B').replace('\nx\n', '\n'))
+  assert.throws(() => witnessResult(end, end, true), /reproduce/)
+  assert.throws(() => witnessResult(Buffer.concat([Buffer.from('z'), end]), Buffer.concat([Buffer.from('q'), damaged]), true), /reproduce/)
+  assert.throws(() => witnessResult(damaged, end, true), /reproduce/)
+  assert.throws(() => witnessResult(end, damaged, false), /reproduce/)
+  assert.throws(() => witnessResult(end, damaged.subarray(0, -1), true), /reproduce/)
+  assert.throws(() => witnessResult(Buffer.alloc(8193), damaged, true), /Unexpected/)
+  assert.throws(() => witnessResult(end, Buffer.alloc(8193), true), /Unexpected/)
+  assert.throws(() => witnessKeys(2), /Expected/)
+  assert.deepEqual(witnessResult(end, damaged, true), { left: 1, right: 0, first: end.indexOf('1 B') })
 })
