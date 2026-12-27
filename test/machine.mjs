@@ -91,6 +91,8 @@ test('QEMU and Wasm agree on the syndrome, saved PC and fault address of seven e
   assert.equal(cpu.ticks(), 0)
   const expected = readFileSync('build/exceptions.log', 'ascii')
   assert.equal(expected.trim().split('\n').length, 7)
+  assert.match(expected, / 0000008000000000\n/)
+  assert.match(expected, / fffffffffffff000\n/)
   assert.equal(Buffer.from(serial).toString('ascii'), expected)
 })
 

@@ -73,9 +73,9 @@ end:
 dump:
     mov w4, #32
     str w4, [x3]
-    mov w5, #8
+    mov w5, #16
 1:
-    ror w0, w0, #28
+    ror x0, x0, #60
     and w4, w0, #15
     add w6, w4, #'0'
     add w7, w4, #87
