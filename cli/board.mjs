@@ -90,6 +90,7 @@ async function interactiveMachine(record, write, flush) {
   let chunk
   let offset = 0
   let closed = false
+  let idle = false
   let error
   let wake
   const signal = () => wake?.()
@@ -98,7 +99,6 @@ async function interactiveMachine(record, write, flush) {
   stdin.on('readable', signal).on('end', signal).on('error', fail)
   try {
     for (;;) {
-      if (error) throw error
       if (!chunk) {
         chunk = stdin.read()
         offset = 0
@@ -106,6 +106,14 @@ async function interactiveMachine(record, write, flush) {
           closed = true
           chunk = eof
         }
+      }
+      if (error) throw error
+      // A terminal with no read-ahead needs an empty read before it can wake the guest.
+      if (idle && !chunk) {
+        if (closed) throw new Error('Guest requested input after EOF')
+        await new Promise(resolve => { wake = resolve })
+        wake = undefined
+        continue
       }
       if (chunk) {
         while (offset < chunk.length && cpu.rx(chunk[offset]) === 1) offset++
@@ -115,13 +123,8 @@ async function interactiveMachine(record, write, flush) {
       await flush()
       if (status === 2) return
       if (status > 2) throw new Error('Guest stopped at 0x' + (cpu.pc() >>> 0).toString(16))
-      if (status === 1 && !chunk && !stdin.readableLength && !error) {
-        if (closed) throw new Error('Guest requested input after EOF')
-        if (!stdin.readableEnded) await new Promise(resolve => { wake = resolve })
-        wake = undefined
-      } else {
-        await setImmediate()
-      }
+      idle = status === 1
+      if (!idle || chunk) await setImmediate()
     }
   } finally {
     stdin.off('readable', signal).off('end', signal).off('error', fail)

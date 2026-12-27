@@ -128,14 +128,23 @@ test('Wasm and QEMU handle multiple UART buffers, clean EOF and cancelled partia
   assert.match(output.toString(), /\nPASS\n$/)
 })
 
-for (const [board, args] of [['QEMU', []], ['Wasm', ['--wasm']]]) {
-  test(board + ' returns after guest shutdown with the host input still open', async () => {
-    const child = spawn(process.execPath, [cli, 'shell', ...args])
+// Node terminals read on demand. A normal pipe can hide a missing request for the next key.
+const noPrefetch = "import { setDefaultHighWaterMark } from 'node:stream'; setDefaultHighWaterMark(false, 0)"
+for (const [board, args] of [
+  ['QEMU', [cli, 'shell']],
+  ['Wasm', [cli, 'shell', '--wasm']],
+  ['Wasm (no read-ahead)', ['--import', 'data:text/javascript,' + encodeURIComponent(noPrefetch), cli, 'shell', '--wasm']],
+]) {
+  test(board + ' reads successive commands and returns with the host input still open', async () => {
+    const child = spawn(process.execPath, args)
+    const commands = ['echo done\r', '\x04']
     let output = ''
-    child.stdout.on('data', bytes => { output += bytes })
+    child.stdout.on('data', bytes => {
+      output += bytes
+      if (output.endsWith('blood> ') && commands.length) child.stdin.write(commands.shift())
+    })
     try {
       const closed = once(child, 'close', { signal: AbortSignal.timeout(commandTimeout) })
-      child.stdin.write('echo done\r\x04')
       assert.deepEqual(await closed, [0, null])
       assert.match(output, /\ndone\nblood> \nPASS\n$/)
     } finally {
