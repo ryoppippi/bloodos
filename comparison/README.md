@@ -47,9 +47,9 @@ PASS
 
 The [interpreter](../machine) now builds straight from Blood to `wasm32-unknown-unknown`. The [comparison harness](cpu.mjs) runs the same AArch64 binaries through the historical Rust CPU and its Blood replacement. It compares the status, exception level, program counter, last instruction, interrupt count and output length at each pause. It compares the entire UART stream and all 32 MiB of RAM after each guest powers off.
 
-The first port matched at 35,360 pauses across six workloads covering scheduling, the demo, binary I/O, exceptions, page permissions and HTTP. The Rust module was 33,641 bytes. The Blood module was 21,500 bytes after using checked little-endian loads in the page walker. The adapter receives serial bytes as return values, so the module imports no functions.
+The first port matched at 35,360 pauses across six workloads covering scheduling, the demo, binary I/O, exceptions, page permissions and HTTP. The Rust module was 33,641 bytes. The Blood module was 21,500 bytes after using checked little-endian loads in the page walker. Moving the [kernel ELF loader](../machine/src/loader.blood) out of JavaScript brought it to 23,880 bytes. That build matched the same 35,360 observations, serial streams and 201,326,592 bytes of final RAM. The [console](../frontend/src) is a separate 14,706-byte Blood module. Both modules import no functions.
 
-The harness also times the demo from the first execution slice until power-off, excluding instantiation and input setup. It alternates the order, discards three warm-up runs per engine and reports the median and range of eleven more. On one Apple silicon run, medians were 31.6 ms for Rust and 30.4 ms for Blood. The ranges overlapped. This tests one workload in Node and cannot establish a general speed advantage or equivalence for all instructions.
+The harness also times the demo from the first execution slice until power-off, excluding instantiation and input setup. It alternates the order, discards three warm-up runs per engine and reports the median and range of eleven more. On an Apple silicon run of the first port, medians were 31.6 ms for Rust and 30.4 ms for Blood. The ranges overlapped. This tests one workload in Node and cannot establish a general speed advantage or equivalence for all instructions.
 
 ## What helped in Blood
 

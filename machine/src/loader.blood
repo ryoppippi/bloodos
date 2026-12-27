@@ -1,0 +1,67 @@
+namespace machine
+
+priv const RAM_SIZE: u64 = 0x02000000
+
+@export("load_kernel")
+pub fn load_kernel(mut ram: [u8], image: [u8], record: [u8]) -> u32 {
+    if ram.len() != RAM_SIZE { return 7 }
+    load_elf(mut ram, image, record, 0x01000000)
+}
+
+priv fn load_elf(mut ram: [u8], image: [u8], record: [u8], boot_offset: u64) -> u32 {
+    if record.len() > 147456 || boot_offset > ram.len() || record.len() > ram.len() - boot_offset {
+        return 6
+    }
+    if image.len() < 64 || image.len() > RAM_SIZE || read_le(image, 0, 4) != 0x464c457f ||
+        image[4] != 2 || image[5] != 1 || image[6] != 1 || read_le(image, 16, 2) != 2 ||
+        read_le(image, 18, 2) != 183 || read_le(image, 20, 4) != 1 ||
+        read_le(image, 52, 2) != 64 || read_le(image, 54, 2) != 56 { return 1 }
+
+    let entry = read_le(image, 24, 8)
+    let table = read_le(image, 32, 8)
+    let count = read_le(image, 56, 2)
+    if count > 128 || table < 64 || table > image.len() || count * 56 > image.len() - table {
+        return 2
+    }
+
+    let executable = false
+    for i in 0u64..count {
+        let ph = table + i * 56
+        if read_le(image, ph, 4) != 1 { continue }
+        let offset = read_le(image, ph + 8, 8)
+        let address = read_le(image, ph + 24, 8)
+        let bytes = read_le(image, ph + 32, 8)
+        let length = read_le(image, ph + 40, 8)
+        if address != read_le(image, ph + 16, 8) || bytes > length ||
+            offset > image.len() || bytes > image.len() - offset { return 3 }
+        let .Some(start) = ram_offset(ram, address, length) else { return 3 }
+        if length == 0 { continue }
+        if record.len() != 0 && start < boot_offset + record.len() && boot_offset < start + length {
+            return 6
+        }
+        for j in 0u64..i {
+            let prior = table + j * 56
+            if read_le(image, prior, 4) != 1 { continue }
+            let other = read_le(image, prior + 24, 8)
+            let size = read_le(image, prior + 40, 8)
+            if size != 0 && address < other + size && other < address + length { return 4 }
+        }
+        if (read_le(image, ph + 4, 4) & 1) != 0 && entry >= address &&
+            bytes >= 4 && entry - address <= bytes - 4 { executable = true }
+    }
+    if !executable || entry % 4 != 0 { return 5 }
+
+    // Defer all writes until even the last header has passed validation.
+    for i in 0u64..count {
+        let ph = table + i * 56
+        if read_le(image, ph, 4) != 1 { continue }
+        let offset = read_le(image, ph + 8, 8)
+        let start = read_le(image, ph + 24, 8) - BASE
+        let bytes = read_le(image, ph + 32, 8)
+        let length = read_le(image, ph + 40, 8)
+        for j in 0u64..bytes { ram[start + j] = image[offset + j] }
+        for j in bytes..length { ram[start + j] = 0 }
+    }
+    for i in 0u64..record.len() { ram[boot_offset + i] = record[i] }
+    entry.to_u32()
+}

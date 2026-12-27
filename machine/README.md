@@ -9,7 +9,7 @@ blood run -- machine
 
 ## Host interface
 
-[The JavaScript adapter](../web/vm.mjs) creates a fresh WebAssembly instance and initialises the Blood runtime. It allocates the [board state](src/state.blood) and 32 MiB of initially zeroed guest RAM in the module’s memory. The loader checks each segment before writing to `ram` at offset `p_paddr - 0x40000000`.
+[The JavaScript adapter](../web/vm.mjs) creates a fresh WebAssembly instance and initialises the Blood runtime. It allocates the [board state](src/state.blood) and 32 MiB of initially zeroed guest RAM in the module’s memory. The [Blood loader](src/loader.blood) accepts a little-endian ARM64 executable with up to 128 program headers and a total file size of at most 32 MiB. It validates every segment and requires an aligned entry in file-backed executable code before it writes any guest memory. It rejects overlaps between load segments and with a supplied boot record. It copies segment data at offset `p_paddr - 0x40000000`, clears the rest of each segment and copies the record to offset `0x01000000`.
 
 The [Wasm exports](src/wasm.blood) import no host functions. An execution slice ends on a serial write, budget exhaustion, a wait or a stop. On a serial write, the low byte holds the character and the upper bits hold the remaining instruction budget plus one. The adapter delivers the byte and resumes with that budget. This keeps a zero byte distinct from status zero and bounds work across writes. The same pure instruction loop runs in the VM and native tests.
 

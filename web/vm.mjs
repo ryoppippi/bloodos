@@ -1,11 +1,30 @@
 const ramSize = 32 << 20
 
-export function createCpu(module, tx) {
+export function createCpu(module, tx, boot) {
   const { exports: core } = new WebAssembly.Instance(module)
   core.__wasm_call_ctors()
   const state = core.blood_alloc(core.state_size(), 16) >>> 0
   const start = core.blood_alloc(ramSize, 16) >>> 0
   if (!state || !start) throw new Error('Unable to allocate guest memory')
+  if (boot) {
+    const { elf, record } = boot
+    const source = core.blood_alloc(elf.length + record.length, 16) >>> 0
+    if (!source) throw new Error('Unable to stage kernel ELF')
+    const bytes = new Uint8Array(core.memory.buffer)
+    bytes.set(elf, source)
+    bytes.set(record, source + elf.length)
+    const entry = core.load_kernel(start, ramSize, source, elf.length, source + elf.length, record.length)
+    if (entry < 0x40000000) {
+      const errors = [
+        'Invalid ELF image', 'Expected a little-endian AArch64 ELF executable',
+        'Invalid ELF program headers', 'Invalid ELF load segment', 'Overlapping ELF segments',
+        'Invalid ELF entry point', 'Invalid or overlapping boot record', 'Invalid guest RAM size',
+      ]
+      throw new Error(errors[entry] ?? 'Invalid ELF image')
+    }
+    core.boot(state, entry)
+  }
+  // Allocating the staging buffer can grow memory and detach earlier views.
   const ram = new Uint8Array(core.memory.buffer, start, ramSize)
   return {
     ram,
@@ -26,57 +45,10 @@ export function createCpu(module, tx) {
   }
 }
 
-export function createMachine(wasm, elf, tx, record) {
-  const header = new DataView(elf.buffer, elf.byteOffset, elf.byteLength)
-  const u16 = i => header.getUint16(i, true)
-  const u32 = i => header.getUint32(i, true)
-  const u64 = i => {
-    const value = Number(header.getBigUint64(i, true))
-    if (!Number.isSafeInteger(value)) throw new Error('Unsafe ELF offset')
-    return value
-  }
-  if (elf.length < 64 || u32(0) !== 0x464c457f || elf[4] !== 2 || elf[5] !== 1 ||
-      elf[6] !== 1 || u16(16) !== 2 || u16(18) !== 183 || u32(20) !== 1 ||
-      u16(52) !== 64 || u16(54) !== 56) throw new Error('Expected a little-endian AArch64 ELF executable')
-  const entry = u64(24)
-  const table = u64(32)
-  const count = u16(56)
-  if (table < 64 || table + count * 56 > elf.length) throw new Error('Invalid ELF program headers')
-
-  const base = 0x40000000
-  const segments = []
-  for (let i = 0; i < count; i++) {
-    const ph = table + i * 56
-    if (u32(ph) !== 1) continue
-    const offset = u64(ph + 8)
-    const address = u64(ph + 24)
-    const bytes = u64(ph + 32)
-    const length = u64(ph + 40)
-    if (address !== u64(ph + 16) || address < base || address + length > base + ramSize ||
-        bytes > length || offset + bytes > elf.length) throw new Error('Invalid ELF load segment')
-    if (length === 0) continue
-    const end = address + length
-    if (segments.some(s => address < s.end && s.address < end)) throw new Error('Overlapping ELF segments')
-    segments.push({ address, end, offset, bytes, executable: (u32(ph + 4) & 1) !== 0 })
-  }
-  if (entry % 4 !== 0 || !segments.some(s =>
-    s.executable && entry >= s.address && entry + 4 <= s.address + s.bytes
-  )) throw new Error('Invalid ELF entry point')
-
-  const cpu = createCpu(new WebAssembly.Module(wasm), tx)
-  const { ram } = cpu
-  for (const s of segments) {
-    ram.set(elf.subarray(s.offset, s.offset + s.bytes), s.address - base)
-    ram.fill(0, s.address - base + s.bytes, s.end - base)
-  }
-  if (record !== undefined) {
-    if (!(record instanceof Uint8Array) || record.length > 16384 + 131072) {
-      throw new Error('Invalid boot record')
-    }
-    ram.set(record, 0x41000000 - base)
-  }
-  cpu.boot(entry)
-  return cpu
+export function createMachine(wasm, elf, tx, record = new Uint8Array()) {
+  if (!(elf instanceof Uint8Array) || !elf.length || elf.length > ramSize) throw new Error('Invalid ELF image')
+  if (!(record instanceof Uint8Array) || record.length > 16384 + 131072) throw new Error('Invalid boot record')
+  return createCpu(new WebAssembly.Module(wasm), tx, { elf, record })
 }
 
 export function runToHalt(wasm, elf, record, keys) {

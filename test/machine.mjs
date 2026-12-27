@@ -72,6 +72,7 @@ test('the loader rejects invalid headers, addresses, overlapping segments and tr
     image => image.writeUInt8(0, 0),
     image => image.writeUInt16LE(62, 18),
     image => image.writeUInt16LE(0, 54),
+    image => image.writeUInt16LE(129, 56),
     image => image.writeBigUInt64LE(0xffffffffffffffffn, 32),
     image => image.writeBigUInt64LE(0x40080001n, 24),
     image => image.writeBigUInt64LE(0x42000000n, header + 24),
@@ -86,6 +87,31 @@ test('the loader rejects invalid headers, addresses, overlapping segments and tr
     assert.throws(() => load(image), /ELF/)
   }
   for (const length of [0, 8, 64, 4096]) assert.throws(() => load(kernel.subarray(0, length)), /ELF/)
+})
+
+test('the board stages sliced ELF images and records without publishing a detached RAM view', () => {
+  const source = Buffer.concat([Buffer.alloc(7), kernel, Buffer.alloc(12, 123)])
+  const record = Buffer.alloc(16384 + 131072, 37)
+  const cpu = createMachine(wasm, source.subarray(7, 7 + kernel.length), assert.fail, record)
+  record.fill(0)
+  assert.equal(cpu.pc(), Number(kernel.readBigUInt64LE(24)))
+  assert.equal(cpu.ram.byteLength, 32 << 20)
+  assert.equal(cpu.ram[0x1000000], 37)
+  assert.equal(cpu.ram[0x1000000 + record.length - 1], 37)
+  assert.equal(cpu.ram[0x1000000 + record.length], 0)
+  assert.throws(() => createMachine(wasm, kernel, assert.fail, Buffer.alloc(record.length + 1)), /boot record/)
+  assert.throws(() => createMachine(wasm, kernel, assert.fail, []), /boot record/)
+  assert.throws(() => createMachine(wasm, Buffer.alloc(0), assert.fail), /ELF/)
+  assert.throws(() => createMachine(wasm, Buffer.alloc((32 << 20) + 1), assert.fail), /ELF/)
+})
+
+test('the board rejects an ELF load into the supplied boot record', () => {
+  const collision = Buffer.from(kernel)
+  const second = Number(kernel.readBigUInt64LE(32)) + 56
+  assert.equal(kernel.readUInt32LE(second), 1)
+  collision.writeBigUInt64LE(0x41000000n, second + 16)
+  collision.writeBigUInt64LE(0x41000000n, second + 24)
+  assert.throws(() => createMachine(wasm, collision, assert.fail, Buffer.of(1)), /boot record/)
 })
 
 test('the same guest echoes edited serial input byte for byte on QEMU and Wasm', () => {

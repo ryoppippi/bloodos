@@ -1,0 +1,97 @@
+namespace machine
+
+priv fn kernel_image() -> [u8; 184] {
+    let image: [u8; 184] = [0; 184]
+    code(mut image, 0, 0x464c457f)
+    image[4] = 2
+    image[5] = 1
+    image[6] = 1
+    image[16] = 2
+    image[18] = 183
+    image[20] = 1
+    descriptor(mut image, 24, BASE)
+    image[32] = 64
+    image[52] = 64
+    image[54] = 56
+    image[56] = 2
+    image[64] = 1
+    image[68] = 5
+    image[72] = 176
+    descriptor(mut image, 80, BASE)
+    descriptor(mut image, 88, BASE)
+    image[96] = 4
+    image[104] = 8
+    image[120] = 1
+    image[128] = 180
+    descriptor(mut image, 136, BASE + 8)
+    descriptor(mut image, 144, BASE + 8)
+    image[152] = 4
+    image[160] = 4
+    code(mut image, 176, 0xd503201f)
+    code(mut image, 180, 0x12345678)
+    image
+}
+
+test "kernel segments and boot record may abut BSS and each other" {
+    let ram: [u8; 16] = [255; 16]
+    let image = kernel_image()
+    let record: [u8; 2] = [23, 42]
+    assert load_elf(mut ram, image, record, 12) == BASE.to_u32()
+    assert read_le(ram, 0, 4) == 0xd503201f
+    assert read_le(ram, 4, 4) == 0
+    assert read_le(ram, 8, 4) == 0x12345678
+    assert ram[12] == 23 && ram[13] == 42 && ram[14] == 255
+}
+
+priv fn reject_kernel(image: [u8], expected: u32) {
+    let ram: [u8; 16] = [99; 16]
+    let record: [u8; 1] = [42]
+    assert load_elf(mut ram, image, record, 12) == expected
+    for i in 0u64..ram.len() { assert ram[i] == 99 }
+}
+
+test "kernel header and table bounds precede segment reads" {
+    let short: [u8; 63] = [0; 63]
+    reject_kernel(short, 1)
+    let image = kernel_image()
+    image[18] = 62
+    reject_kernel(image, 1)
+    image[18] = 183
+    image[56] = 3
+    reject_kernel(image, 2)
+    image[56] = 2
+    descriptor(mut image, 32, 0xffff_ffff_ffff_ffff)
+    reject_kernel(image, 2)
+}
+
+test "invalid final segment leaves RAM and boot record untouched" {
+    let image = kernel_image()
+    image[160] = 5
+    reject_kernel(image, 6)
+    image[160] = 4
+    image[136] = 4
+    reject_kernel(image, 3)
+    image[144] = 4
+    reject_kernel(image, 4)
+    image[136] = 8
+    image[144] = 8
+    image[128] = 181
+    reject_kernel(image, 3)
+    image[128] = 180
+    descriptor(mut image, 160, 0xffff_ffff_ffff_ffff)
+    reject_kernel(image, 3)
+}
+
+test "kernel entry requires an aligned executable file-backed instruction" {
+    let image = kernel_image()
+    image[68] = 4
+    reject_kernel(image, 5)
+    image[68] = 5
+    image[24] = 4
+    reject_kernel(image, 5)
+    image[96] = 8
+    image[24] = 1
+    reject_kernel(image, 5)
+    descriptor(mut image, 24, 0xffff_ffff_ffff_fffc)
+    reject_kernel(image, 5)
+}
