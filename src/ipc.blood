@@ -1,0 +1,38 @@
+namespace kernel
+
+priv struct Mailbox {
+    queue: [u64; 4] = [0; 4]
+    head: u64 = 0
+    size: u64 = 0
+}
+
+priv fn send(mut state: System, sender: u64, pid: u64, value: u64) -> bool {
+    if value > 0xffffffff { return false }
+    let .Some(slot) = locate(state, pid) else { return false }
+    let packet = (state.tasks[sender].pid << 32) | value
+    if state.tasks[slot].wait is .Message {
+        state.tasks[slot].context.x[0] = packet
+        state.tasks[slot].wait = .Ready
+        return true
+    }
+    enqueue(mut state.tasks[slot].messages, packet)
+}
+
+priv fn enqueue(mut mailbox: Mailbox, packet: u64) -> bool {
+    if mailbox.size == mailbox.queue.len() { return false }
+    let tail = (mailbox.head + mailbox.size) % mailbox.queue.len()
+    mailbox.queue[tail] = packet
+    mailbox.size += 1
+    true
+}
+
+priv fn receive(mut task: Task, block: bool) -> u64 {
+    if task.messages.size == 0 {
+        if block { task.wait = .Message }
+        return 0
+    }
+    let packet = task.messages.queue[task.messages.head]
+    task.messages.head = (task.messages.head + 1) % task.messages.queue.len()
+    task.messages.size -= 1
+    packet
+}

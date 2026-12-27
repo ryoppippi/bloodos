@@ -1,0 +1,44 @@
+namespace kernel
+
+test "a bounded mailbox preserves send order, including zero-valued messages" {
+    let state = System {}
+    let sender = claim(mut state, 1)
+    let target = claim(mut state, 2)
+    for i in 0..4u64 { assert send(mut state, 0, target, i) }
+    assert !send(mut state, 0, target, 4)
+    assert receive(mut state.tasks[1], false) == sender << 32
+    assert send(mut state, 0, target, 0xffffffff)
+    for i in 1..4u64 {
+        assert receive(mut state.tasks[1], false) == ((sender << 32) | i)
+    }
+    assert receive(mut state.tasks[1], false) == ((sender << 32) | 0xffffffff)
+    assert receive(mut state.tasks[1], false) == 0
+    assert state.tasks[1].wait is .Ready
+}
+
+test "a waiting receiver resumes with the sender identity supplied by the kernel" {
+    let state = System {}
+    let _ = claim(mut state, 1)
+    let target = claim(mut state, 2)
+    assert receive(mut state.tasks[1], true) == 0
+    assert state.tasks[1].wait is .Message
+    assert !send(mut state, 0, target, 0x100000000)
+    assert state.tasks[1].wait is .Message
+    assert send(mut state, 0, target, 42)
+    assert state.tasks[1].wait is .Ready
+    assert state.tasks[1].context.x[0] == 0x10000002a
+    assert receive(mut state.tasks[1], false) == 0
+}
+
+test "a recycled slot receives neither old messages nor messages sent to the old PID" {
+    let state = System {}
+    let _ = claim(mut state, 1)
+    let target = claim(mut state, 2)
+    assert send(mut state, 0, target, 1)
+    assert remove(mut state, target)
+    let fresh = claim(mut state, 2)
+    assert !send(mut state, 0, target, 2)
+    assert receive(mut state.tasks[1], false) == 0
+    assert send(mut state, 0, fresh, 3)
+    assert receive(mut state.tasks[1], false) == 0x100000003
+}

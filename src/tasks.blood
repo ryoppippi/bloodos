@@ -4,6 +4,7 @@ namespace kernel
 priv enum Wait { Ready, Input, Message }
 
 priv struct Task {
+    messages: Mailbox = Mailbox {}
     wait: Wait = .Ready
     pid: u64 = 0
     kind: u64 = 0
