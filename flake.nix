@@ -107,6 +107,7 @@
             pkgs.stdenv.cc
           ];
           developmentTools = guestTools ++ [
+            pkgs.jq
             rust
             pkgs.nodejs_24
           ];
@@ -201,6 +202,31 @@
             ln -s ${samples}/mandelbrot.elf "$out/build/mandelbrot.elf"
             ln -s ${web}/bloodos.html "$out/build/bloodos.html"
           '';
+          verify = pkgs.writeShellApplication {
+            name = "bloodos-verify";
+            runtimeInputs = tools ++ [
+              pkgs.jq
+              pkgs.gnugrep
+              pkgs.gnused
+              pkgs.diffutils
+              pkgs.stdenv.cc
+            ];
+            text = ''
+              work=$(mktemp -d)
+              trap 'rm -rf "$work"' EXIT
+              export TMPDIR="$work"
+              cd "$work"
+              ${guestSetup}
+              cp -R ${guest}/. .
+              chmod u+w sdk src
+              cp ${sdk}/sdk/{api.blood,package.blood} sdk/
+              mkdir test
+              cp ${./test/verify.sh} test/verify.sh
+              cp ${./test/contracts.sh} test/contracts.sh
+              cp ${./test/sdk-contracts.sh} test/sdk-contracts.sh
+              sh test/verify.sh
+            '';
+          };
           launch = pkgs.writeShellApplication {
             name = "bloodos";
             runtimeInputs = tools ++ [
@@ -215,7 +241,7 @@
         {
           packages = {
             default = launch;
-            inherit image samples web;
+            inherit image samples verify web;
             proof =
               pkgs.runCommand "bloodos-supplementary-proofs"
                 {
@@ -253,6 +279,10 @@
               export PATH="${llvm.clang-unwrapped}/bin:$PATH"
             '';
           };
+          checks.verify = pkgs.runCommand "bloodos-verified" { } ''
+            ${lib.getExe verify}
+            touch "$out"
+          '';
           checks.machine =
             pkgs.runCommand "bloodos-machine-tests" { nativeBuildInputs = developmentTools; }
               ''
@@ -283,7 +313,6 @@
             cp ${samples}/{hello,upper}.elf build/
             cp ${./test/cli.mjs} cli-test.mjs
             cp ${./test/http-app.mjs} http-test.mjs
-            sh ${./test/sdk-contracts.sh}
             node --test cli-test.mjs http-test.mjs
             touch "$out"
           '';
@@ -292,9 +321,8 @@
             cp -R ${guest}/. .
             blood check
             blood lint
-            blood test --engine vm
-            blood test --engine native
-            sh ${./test/contracts.sh}
+            blood test --engine vm --skip-tag verify
+            blood test --engine native --skip-tag verify
             mkdir -p build
             cp ${./qemu.sh} qemu.sh
             cp ${image}/kernel.elf build/
