@@ -1,0 +1,98 @@
+namespace frontend
+
+test "service lists require distinct exact names" {
+    assert service_mask("") == 0
+    assert service_mask("Schedule,Clock,Input,Output") == 15
+    assert service_mask("Output,Schedule") == 10
+    assert service_mask("Input,Clock,Input") == 16
+    assert service_mask("input") == 16
+    assert service_mask(",Clock") == 16
+    assert service_mask("Clock,") == 16
+    assert service_mask("Clock,,Output") == 16
+}
+
+test "BOS1 sections fit at capacity and reused padding is cleared" {
+    let out: [u8; 147456] = [255; 147456]
+    let program: [u8; 131073] = [127; 131073]
+    let input: [u8; 4097] = [13; 4097]
+    let files: [u8; 8193] = [244; 8193]
+    assert boot_record(mut out, program, "", "", 0, 0) == 1
+    assert boot_record(mut out, "", input, "", 0, 0) == 2
+    assert boot_record(mut out, "", "", files, 0, 0) == 3
+    assert boot_record(mut out, "", "", "", 32, 0) == 4
+    assert boot_record(mut out, "", "", "", 0, 16) == 4
+    assert boot_record(mut out[..16383], "", "", "", 0, 0) == 4
+    assert boot_record(mut out, program[..131072], input[..4096], files[..8192], 31, 15) == 147456
+    assert std.slice.eq<u8>(out[..4], "BOS1")
+    assert out[4] == 31 && out[10] == 2 && out[13] == 16 && out[17] == 32 && out[20] == 15
+    assert std.slice.eq<u8>(out[32..4128], input[..4096])
+    assert std.slice.eq<u8>(out[8192..16384], files[..8192])
+    assert std.slice.eq<u8>(out[16384..], program[..131072])
+    assert boot_record(mut out, "", "", "", 8, 0) == 16384
+    assert out[4] == 8
+    for i in 5..16384u64 { assert out[i] == 0 }
+}
+
+priv fn push_text(mut f: Frame, bytes: [u8]) {
+    for byte in bytes { assert decode_byte(mut f, byte.to_u32()) == 0 }
+}
+
+test "split frames preserve binary payloads and plain bytes" {
+    let f = Frame {}
+    let out: [u8; 3] = [0; 3]
+    assert frame_byte(mut f, 31) == 1
+    assert frame_byte(mut f, 30) == 0
+    push_text(mut f, "R001")
+    assert frame_open(f) == 1
+    assert frame_copy(f, mut out) == 0
+    push_text(mut f, "eff")
+    assert frame_byte(mut f, 31) == 82
+    assert frame_open(f) == 0
+    assert frame_copy(f, mut out[..2]) == 0
+    assert frame_copy(f, mut out) == 3
+    assert out[0] == 0 && out[1] == 30 && out[2] == 255
+    assert frame_byte(mut f, 255) == 1
+    assert frame_byte(mut f, 30) == 0
+    push_text(mut f, "F12")
+    assert frame_byte(mut f, 31) == 70
+    assert frame_copy(f, mut out) == 1 && out[0] == 18
+}
+
+priv fn bad_frame(text: [u8]) {
+    let f = Frame {}
+    assert decode_byte(mut f, 30) == 0
+    push_text(mut f, text)
+    assert decode_byte(mut f, 31) == 2
+}
+
+test "empty and malformed printable frames fail at the delimiter" {
+    bad_frame("")
+    bad_frame("R")
+    bad_frame("F0")
+    bad_frame("SFF")
+    bad_frame("X00")
+    bad_frame("Rxx")
+    let f = Frame {}
+    assert frame_byte(mut f, 30) == 0
+    push_text(mut f, "F")
+    assert frame_byte(mut f, 30) == 2
+    assert frame_byte(mut f, 127) == 2
+    frame_reset(mut f)
+    assert frame_open(f) == 0
+}
+
+test "only numbered snapshots have four extra bytes" {
+    let tags: [u32; 3] = [82, 70, 83]
+    for tag in tags {
+        let size = if tag == 83 { 8196u32 } else { 8192u32 }
+        let f = Frame {}
+        let out: [u8; 8196] = [0; 8196]
+        assert frame_byte(mut f, 30) == 0
+        assert frame_byte(mut f, tag) == 0
+        for _ in 0..(2 * size) { assert frame_byte(mut f, 97) == 0 }
+        assert frame_byte(mut f, 48) == 2
+        assert frame_byte(mut f, 31) == tag
+        assert frame_copy(f, mut out) == size
+        assert out[size - 1] == 170
+    }
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "frontend"
+    src: "src"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "service_mask", "boot_record", "frame_size", "frame_reset", "frame_open", "frame_byte", "frame_copy",
+            "terminal_size", "terminal_reset", "terminal_column", "terminal_length", "terminal_copy", "terminal_byte",
+            "terminal_read", "keyboard_edit", "snapshot_request", "snapshot_id"
+        ]
+    }
+}

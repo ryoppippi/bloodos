@@ -1,0 +1,78 @@
+namespace frontend
+
+@repr(C)
+pub struct Terminal {
+    line: [u8; 512] = [0; 512]
+    column: u32 = 0
+    length: u32 = 0
+    escape: u32 = 0
+}
+
+@export("terminal_size")
+pub fn terminal_size() -> u32 { std.mem.size_of<Terminal>().to_u32() }
+
+@export("terminal_reset")
+pub fn terminal_reset(mut t: Terminal) { t = Terminal {} }
+
+@export("terminal_column")
+pub fn terminal_column(t: Terminal) -> u32 { t.column }
+
+@export("terminal_length")
+pub fn terminal_length(t: Terminal) -> u32 { t.length }
+
+@export("terminal_copy")
+pub fn terminal_copy(t: Terminal, mut out: [u8]) -> u32 {
+    if out.len() < t.length.to_u64() { return 0 }
+    for i in 0..t.length { out[i] = t.line[i] }
+    t.length
+}
+
+@export("terminal_byte")
+pub fn terminal_byte(mut t: Terminal, byte: u32) -> u32 {
+    if t.escape == 1 {
+        t.escape = if byte == 91 { 2 } else { 0 }
+        return 0
+    }
+    if t.escape == 2 {
+        if byte >= 64 && byte <= 126 { t.escape = 0 }
+        return 0
+    }
+    if byte == 27 {
+        t.escape = 1
+        return 0
+    }
+    if byte == 13 || byte == 8 {
+        if t.column == 0 { return 0 }
+        t.column = if byte == 13 { 0 } else { t.column - 1 }
+        return 1
+    }
+    if byte != 10 && byte != 9 && (byte < 32 || byte > 126) { return 0 }
+    if byte == 10 || t.column == t.line.len().to_u32() {
+        t.column = 0
+        t.length = 0
+        // The host commits the previous row and resubmits only a wrapped byte.
+        return if byte == 10 { 2 } else { 3 }
+    }
+    let width = if byte == 9 { 8 - t.column % 8 } else { 1 }
+    let cell = if byte == 9 { 32u8 } else { byte.to_u8() }
+    for i in 0..width { t.line[t.column + i] = cell }
+    t.column += width
+    if t.column > t.length { t.length = t.column }
+    1
+}
+
+// Return the number of bytes consumed, with the completed line length plus one in the high half.
+@export("terminal_read")
+pub fn terminal_read(mut t: Terminal, input: [u8], mut out: [u8]) -> u32 {
+    if input.len() > 65535 || out.len() < 512 { return 0xffffffff }
+    for i in 0..input.len() {
+        let length = t.length
+        let result = terminal_byte(mut t, input[i].to_u32())
+        if result == 2 || result == 3 {
+            for j in 0..length { out[j] = t.line[j] }
+            let used = i.to_u32() + if result == 2 { 1u32 } else { 0u32 }
+            return ((length + 1) << 16) | used
+        }
+    }
+    input.len().to_u32()
+}

@@ -1,0 +1,60 @@
+namespace frontend
+
+priv fn translate_key(unit: u16) -> u8 {
+    match unit {
+        9 | 160 => 32
+        10 | 13 => 13
+        0x2018 | 0x2019 => 39
+        0x201c | 0x201d => 34
+        _ => if unit >= 32 && unit <= 126 { unit.to_u8() } else { 0 }
+    }
+}
+
+priv fn normalise(text: [u16], mut out: [u8]) -> (u64, bool) {
+    let length = 0u64
+    let skipped = false
+    let cr = false
+    for unit in text {
+        let byte = translate_key(unit)
+        if byte == 0 {
+            skipped = true
+        } else if !cr || unit != 10 {
+            out[length] = byte
+            length += 1
+        }
+        cr = unit == 13
+    }
+    (length, skipped)
+}
+
+// Mobile edits arrive as two complete UTF-16 strings. The UART can only erase a suffix.
+@export("keyboard_edit")
+pub fn keyboard_edit(old: [u16], text: [u16], mut out: [u8]) -> u32 {
+    if old.len() > 4096 || text.len() > 4096 || out.len() < old.len() + text.len() { return 0xffffffff }
+    let before: [u8; 4096] = [0; 4096]
+    let after: [u8; 4096] = [0; 4096]
+    let (a, _) = normalise(old, mut before)
+    let (b, skipped) = normalise(text, mut after)
+    let same = 0u64
+    while same < a && same < b && before[same] == after[same] { same += 1 }
+    for i in same..a { out[i - same] = 127 }
+    for i in same..b { out[a - same + i - same] = after[i] }
+    let length = (a + b - 2 * same).to_u32()
+    if skipped { length | 65536 } else { length }
+}
+
+@export("snapshot_request")
+pub fn snapshot_request(id: u32, mut out: [u8]) -> u32 {
+    if id == 0 || out.len() < 5 { return 0 }
+    out[0] = 30
+    std.bytes.store_u32_be_slice(mut out, 1, id)
+    5
+}
+
+@export("snapshot_id")
+pub fn snapshot_id(frame: [u8]) -> u32 {
+    if frame.len() < 13 { return 0 }
+    std.bytes.load_u32_be(frame, 0)
+}
+
+pub fn main() {}

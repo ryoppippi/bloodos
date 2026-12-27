@@ -1,0 +1,28 @@
+namespace frontend
+
+test "a keyboard edit erases only the changed suffix and folds CRLF" {
+    let old: [u16; 4] = [97, 98, 99, 100]
+    let next: [u16; 5] = [97, 98, 120, 13, 10]
+    let out: [u8; 16] = [0; 16]
+    assert keyboard_edit(old, next, mut out) == 4
+    assert std.slice.eq<u8>(out[..4], [127, 127, 120, 13])
+    assert keyboard_edit(old, old, mut out) == 0
+    assert keyboard_edit(old, next, mut out[..8]) == 0xffffffff
+}
+
+test "smart punctuation and non-breaking spaces become console ASCII" {
+    let text: [u16; 9] = [0x2018, 160, 0x2019, 0x201c, 9, 0x201d, 27, 0xd800, 0xdc00]
+    let out: [u8; 16] = [0; 16]
+    assert keyboard_edit(text[..0], text, mut out) == 65542
+    assert std.slice.eq<u8>(out[..6], [39, 32, 39, 34, 32, 34])
+}
+
+test "snapshot sequence numbers use network byte order and reserve zero" {
+    let out: [u8; 14] = [0; 14]
+    assert snapshot_request(0, mut out) == 0
+    assert snapshot_request(0xffffffff, mut out[..4]) == 0
+    assert snapshot_request(0x12345678, mut out) == 5
+    assert std.slice.eq<u8>(out[..5], [30, 18, 52, 86, 120])
+    assert snapshot_id(out[1..]) == 0x12345678
+    assert snapshot_id(out[1..13]) == 0
+}

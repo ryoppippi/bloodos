@@ -1,0 +1,116 @@
+namespace frontend
+
+priv fn service_bit(name: [u8]) -> u32 {
+    if std.slice.eq<u8>(name, "Input") { return 1 }
+    if std.slice.eq<u8>(name, "Output") { return 2 }
+    if std.slice.eq<u8>(name, "Clock") { return 4 }
+    if std.slice.eq<u8>(name, "Schedule") { return 8 }
+    0
+}
+
+@export("service_mask")
+pub fn service_mask(names: [u8]) -> u32 {
+    if names.len() == 0 { return 0 }
+    let mask = 0u32
+    let start = 0u64
+    for i in 0..(names.len() + 1) {
+        if i < names.len() && names[i] != 44 { continue }
+        let bit = service_bit(names[start..i])
+        if bit == 0 || (mask & bit) != 0 { return 16 }
+        mask |= bit
+        start = i + 1
+    }
+    mask
+}
+
+priv fn put_bytes(mut out: [u8], offset: u64, bytes: [u8]) {
+    for i in 0..bytes.len() { out[offset + i] = bytes[i] }
+}
+
+@export("boot_record")
+pub fn boot_record(mut out: [u8], program: [u8], input: [u8], files: [u8], flags: u32, mask: u32) -> u32 {
+    if program.len() > 131072 { return 1 }
+    if input.len() > 4096 { return 2 }
+    if files.len() > 8192 { return 3 }
+    let size = 16384 + program.len()
+    if out.len() < size || flags > 31 || mask > 15 { return 4 }
+    put_bytes(mut out, 0, "BOS1")
+    std.bytes.store_u32_le_slice(mut out, 4, flags)
+    std.bytes.store_u32_le_slice(mut out, 8, program.len().to_u32())
+    std.bytes.store_u32_le_slice(mut out, 12, input.len().to_u32())
+    std.bytes.store_u32_le_slice(mut out, 16, files.len().to_u32())
+    std.bytes.store_u32_le_slice(mut out, 20, mask)
+    for i in 24..16384u64 { out[i] = 0 }
+    put_bytes(mut out, 32, input)
+    put_bytes(mut out, 8192, files)
+    put_bytes(mut out, 16384, program)
+    size.to_u32()
+}
+
+@repr(C)
+pub struct Frame {
+    active: bool = false
+    invalid: bool = false
+    tag: u32 = 0
+    digits: u32 = 0
+    data: [u8; 8196] = [0; 8196]
+}
+
+@export("frame_size")
+pub fn frame_size() -> u32 { std.mem.size_of<Frame>().to_u32() }
+
+@export("frame_reset")
+pub fn frame_reset(mut f: Frame) { clear_frame(mut f) }
+
+priv fn clear_frame(mut f: Frame) {
+    f.active = false
+    f.invalid = false
+    f.tag = 0
+    f.digits = 0
+}
+
+@export("frame_open")
+pub fn frame_open(f: Frame) -> u32 { if f.active { 1 } else { 0 } }
+
+@export("frame_byte")
+pub fn frame_byte(mut f: Frame, byte: u32) -> u32 { decode_byte(mut f, byte) }
+
+priv fn decode_byte(mut f: Frame, byte: u32) -> u32 {
+    if !f.active {
+        if byte != 30 { return 1 }
+        clear_frame(mut f)
+        f.active = true
+        return 0
+    }
+    if byte == 31 {
+        if f.invalid || f.digits == 0 || (f.digits & 1) != 0 { return 2 }
+        f.active = false
+        return f.tag
+    }
+    if byte < 32 || byte > 126 { return 2 }
+    if f.tag == 0 {
+        f.tag = byte
+        f.invalid = byte != 82 && byte != 70 && byte != 83
+        return 0
+    }
+    let limit = if f.tag == 83 { 8196u32 } else { 8192u32 }
+    if f.digits >= 2 * limit { return 2 }
+
+    // Printable syntax errors surface only at the closing delimiter.
+    let nibble = if byte >= 48 && byte <= 57 { byte - 48 }
+        else if byte >= 97 && byte <= 102 { byte - 87 }
+        else { f.invalid = true; 0u32 }
+    let index = f.digits / 2
+    if (f.digits & 1) == 0 { f.data[index] = (nibble << 4).to_u8() }
+    else { f.data[index] |= nibble.to_u8() }
+    f.digits += 1
+    0
+}
+
+@export("frame_copy")
+pub fn frame_copy(f: Frame, mut out: [u8]) -> u32 {
+    let size = f.digits / 2
+    if f.active || size.to_u64() > out.len() { return 0 }
+    put_bytes(mut out, 0, f.data[..size])
+    size
+}

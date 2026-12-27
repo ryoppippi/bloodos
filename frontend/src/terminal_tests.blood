@@ -1,0 +1,90 @@
+namespace frontend
+
+test "carriage return and backspace preserve the suffix" {
+    let t = Terminal {}
+    assert terminal_byte(mut t, 8) == 0
+    assert terminal_byte(mut t, 32) == 1
+    assert terminal_byte(mut t, 126) == 1
+    assert terminal_byte(mut t, 8) == 1
+    assert terminal_byte(mut t, 66) == 1
+    assert terminal_byte(mut t, 13) == 1
+    assert terminal_byte(mut t, 65) == 1
+    assert terminal_column(t) == 1
+    assert terminal_length(t) == 2
+    let row: [u8; 3] = [99; 3]
+    assert terminal_copy(t, mut row) == 2
+    assert row[0] == 65 && row[1] == 66 && row[2] == 99
+    assert terminal_byte(mut t, 10) == 2
+    assert terminal_column(t) == 0 && terminal_length(t) == 0
+    assert terminal_byte(mut t, 10) == 2
+}
+
+test "escape and CSI survive receive boundaries and consume their final byte" {
+    let t = Terminal {}
+    for byte in [0u32, 31, 127, 255, 27, 65, 27, 91, 51, 49, 10, 64] {
+        assert terminal_byte(mut t, byte) == 0
+    }
+    assert terminal_byte(mut t, 126) == 1
+    assert terminal_length(t) == 1
+}
+
+test "reboot clears both the row and partial control sequences" {
+    let t = Terminal {}
+    for state in 1..3 {
+        assert terminal_byte(mut t, 65) == 1
+        assert terminal_byte(mut t, 27) == 0
+        if state == 2 { assert terminal_byte(mut t, 91) == 0 }
+        terminal_reset(mut t)
+        assert terminal_column(t) == 0 && terminal_length(t) == 0
+    }
+    assert terminal_byte(mut t, 66) == 1
+}
+
+test "tabs overwrite up to the next stop and wrap only on the next write" {
+    let t = Terminal {}
+    for _ in 0..511 { assert terminal_byte(mut t, 65) == 1 }
+    assert terminal_byte(mut t, 9) == 1
+    let row: [u8; 512] = [0; 512]
+    assert terminal_copy(t, mut row) == 512
+    assert row[510] == 65 && row[511] == 32
+    assert terminal_byte(mut t, 127) == 0
+    assert terminal_column(t) == 512
+    assert terminal_byte(mut t, 9) == 3
+    assert terminal_column(t) == 0 && terminal_length(t) == 0
+    assert terminal_byte(mut t, 9) == 1
+    assert terminal_copy(t, mut row) == 8
+    for i in 0..8 { assert row[i] == 32 }
+    assert terminal_byte(mut t, 66) == 1
+    assert terminal_byte(mut t, 13) == 1
+    assert terminal_byte(mut t, 9) == 1
+    assert terminal_copy(t, mut row) == 9
+    assert row[8] == 66
+}
+
+test "full rows accept cursor movement and LF without a spurious wrap" {
+    let t = Terminal {}
+    for _ in 0..64 { assert terminal_byte(mut t, 9) == 1 }
+    assert terminal_byte(mut t, 8) == 1
+    assert terminal_byte(mut t, 65) == 1
+    assert terminal_byte(mut t, 66) == 3
+    assert terminal_byte(mut t, 66) == 1
+    let row: [u8; 1] = [0; 1]
+    assert terminal_copy(t, mut row) == 1 && row[0] == 66
+    for _ in 0..64 { assert terminal_byte(mut t, 9) == 1 }
+    assert terminal_copy(t, mut row) == 0 && row[0] == 66
+    assert terminal_byte(mut t, 10) == 2
+}
+
+test "a run of terminal bytes commits each completed row exactly once" {
+    let t = Terminal {}
+    let row: [u8; 512] = [0; 512]
+    assert terminal_read(mut t, "OK\nremainder", mut row) == (3 << 16) + 3
+    assert std.slice.eq<u8>(row[..2], "OK")
+    assert terminal_read(mut t, "\n", mut row) == (1 << 16) + 1
+    let full: [u8; 512] = [65; 512]
+    assert terminal_read(mut t, full, mut row) == 512
+    assert terminal_read(mut t, "B", mut row) == (513 << 16)
+    assert std.slice.eq<u8>(row, full)
+    assert terminal_read(mut t, "B", mut row) == 1
+    assert terminal_copy(t, mut row) == 1 && row[0] == 66
+}
