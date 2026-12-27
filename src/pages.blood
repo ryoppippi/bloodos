@@ -1,0 +1,30 @@
+namespace kernel
+
+priv const PAGE: u64 = 4096
+priv const POOL: u64 = 0x40400000
+priv const SPACE_PAGES: u64 = 7
+
+priv struct Frames { used: u64 = 0 }
+priv struct Space { pages: [u64; 7] = [0; 7] }
+
+priv fn free_pages(frames: Frames) -> u64 {
+    64 - frames.used.popcount()
+}
+
+priv fn reserve(mut frames: Frames) -> Option<Space> {
+    if free_pages(frames) < SPACE_PAGES { return .None }
+    let space = Space {}
+    for i in 0..SPACE_PAGES {
+        let bit = (~frames.used).trailing_zeros()
+        frames.used |= 1u64 << bit
+        space.pages[i] = POOL + bit * PAGE
+    }
+    .Some(move space)
+}
+
+priv fn release(mut frames: Frames, move space: Space) {
+    for address in space.pages {
+        let bit = (address - POOL) / PAGE
+        frames.used &= ~(1u64 << bit)
+    }
+}

@@ -1,0 +1,35 @@
+namespace kernel
+
+test "a complete address space is reserved or the pool is unchanged" {
+    let frames = Frames {}
+    let .Some(first) = reserve(mut frames) else { assert false; return }
+    assert free_pages(frames) == 57
+    for i in 0..SPACE_PAGES {
+        assert first.pages[i] == POOL + i * PAGE
+    }
+    for _ in 0..8u64 { assert reserve(mut frames) is .Some(_) }
+    assert free_pages(frames) == 1
+    assert reserve(mut frames) is .None
+    assert free_pages(frames) == 1
+    release(mut frames, move first)
+    assert free_pages(frames) == 8
+    let .Some(reused) = reserve(mut frames) else { assert false; return }
+    assert reused.pages[0] == POOL
+    assert free_pages(frames) == 1
+}
+
+test "releasing a middle allocation keeps both neighbours live" {
+    let frames = Frames {}
+    let .Some(a) = reserve(mut frames) else { assert false; return }
+    let .Some(b) = reserve(mut frames) else { assert false; return }
+    let .Some(c) = reserve(mut frames) else { assert false; return }
+    let original = frames.used
+    release(mut frames, move b)
+    let .Some(d) = reserve(mut frames) else { assert false; return }
+    assert frames.used == original
+    assert d.pages[0] == POOL + SPACE_PAGES * PAGE
+    release(mut frames, move a)
+    release(mut frames, move c)
+    release(mut frames, move d)
+    assert free_pages(frames) == 64
+}
