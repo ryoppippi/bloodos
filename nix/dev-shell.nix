@@ -4,6 +4,7 @@
       pkgs,
       llvm,
       developmentTools,
+      packageCache,
       ...
     }:
     {
@@ -14,7 +15,7 @@
           pkgs.lean4
           pkgs.unzip
         ];
-        shellHook = ''
+        shellHook = packageCache + ''
           export PATH="${llvm.clang-unwrapped}/bin:$PATH"
         '';
       };

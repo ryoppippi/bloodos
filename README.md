@@ -117,7 +117,9 @@ The browser checks use fresh headless profiles. The default is Google Chrome in 
 
 ### Develop with Blood
 
-Use `nix develop` or the supplied direnv configuration. From the repository root, `blood run` builds the guest and opens its shell. The [host program](tools/main.blood) also accepts commands after `--`. [Just](justfile) passes its recipes directly to Blood.
+Use `nix develop` or the supplied direnv configuration. The shell seeds a per-user cache of the pinned Blood test dependency so a fresh `blood run -- demo` works offline after Nix finishes. An explicit `BLOOD_PKG_CACHE` takes precedence.
+
+From the repository root, `blood run` builds the guest and opens its shell. The [host program](tools/main.blood) also accepts commands after `--`. [Just](justfile) passes its recipes directly to Blood.
 
 ```sh
 blood run -- demo

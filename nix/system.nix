@@ -85,12 +85,29 @@ in
         }/guest";
         hash = "sha256-1E2/Vd8j0gfSMB9qIvi2M+8BcGMmX9zJRN7aEucDCho=";
       };
-      guestSetup = setup + ''
-        # Blood checks that the cache belongs to the current build user.
-        export BLOOD_PKG_CACHE="$TMPDIR/packages" BLOOD_OFFLINE=1
-        cp -R ${deps} "$BLOOD_PKG_CACHE"
-        chmod -R u+w "$BLOOD_PKG_CACHE"
+      # Blood requires a caller-owned cache. Concurrent shells must see a complete copy.
+      packageCache = ''
+        if [ -z "''${BLOOD_PKG_CACHE:-}" ]; then
+          export BLOOD_PKG_CACHE="''${XDG_CACHE_HOME:-$HOME/.cache}/bloodos/${builtins.baseNameOf deps}"
+          if [ ! -d "$BLOOD_PKG_CACHE" ]; then
+            (
+              set -eu
+              mkdir -p "''${BLOOD_PKG_CACHE%/*}"
+              stage=$(mktemp -d "$BLOOD_PKG_CACHE.XXXXXX")
+              trap 'rm -rf "$stage"' EXIT
+              cp -R ${deps}/. "$stage"
+              chmod -R u+w "$stage"
+              ${pkgs.coreutils}/bin/mv -Tn "$stage" "$BLOOD_PKG_CACHE"
+            )
+          fi
+        fi
       '';
+      guestSetup =
+        setup
+        + packageCache
+        + ''
+          export BLOOD_OFFLINE=1
+        '';
       llvm = pkgs.llvmPackages_21;
       tools = [
         blood
@@ -118,6 +135,7 @@ in
           guest
           setup
           guestSetup
+          packageCache
           deps
           tools
           guestTools
