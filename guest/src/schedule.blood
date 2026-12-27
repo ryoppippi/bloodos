@@ -78,6 +78,7 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
 
 priv fn stop(mut state: System, mut job: Job, slot: u64, status: u64) -> bool {
     if state.tasks[slot].live {
+        state.tasks[slot].live = false
         state.tasks[slot].wait = .Exited(status)
         return true
     }

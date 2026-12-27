@@ -10,7 +10,7 @@ priv struct LogState {
 }
 
 @derive(Copy)
-priv struct LogCheck { keep_oldest: bool = false }
+priv struct LogCheck { keep_oldest: bool = false, ignore_lines: bool = false }
 
 impl verify.Model<LogState, u8> for LogCheck {
     fn init(_m: Self, mut out: Vec<LogState>) { out.push(LogState {}) }
@@ -26,7 +26,14 @@ impl verify.Model<LogState, u8> for LogCheck {
         let next = s
         next.sent[next.count] = byte
         next.count += 1
-        if !(m.keep_oldest && s.size == s.data.len()) { next.size = retain(mut next.data, s.size, byte) }
+        let full = s.size == s.data.len()
+        if full && m.keep_oldest { return .Some(next) }
+        if full && m.ignore_lines {
+            next.data = [s.data[2], s.data[3], byte, 0]
+            next.size = 3
+            return .Some(next)
+        }
+        next.size = retain(mut next.data, s.size, byte)
         .Some(next)
     }
 
@@ -42,18 +49,18 @@ impl verify.Model<LogState, u8> for LogCheck {
                 return
             }
         }
-        if s.count <= s.data.len() && start != 0 {
-            broken.push(verify.FailureId.invariant("early", .Custom("dropped before the log was full")))
-        }
-        // A cut inside a line is allowed only when that line filled the whole log.
-        if start == 0 || s.sent[start - 1] == '\n' { return }
-        let first = start
-        while first > 0 && s.sent[first - 1] != '\n' { first -= 1 }
-        for i in start..s.count {
-            if s.sent[i] == '\n' && i - first < s.data.len() {
-                broken.push(verify.FailureId.invariant("line", .Custom("cut a line that would fit")))
-                return
+        // Replay the whole history as line boundaries, without looking at the stored bytes.
+        let expected = 0u64
+        for end in 0..s.count {
+            if end - expected != s.data.len() { continue }
+            let cut = expected + s.data.len() / 2
+            for i in expected..end {
+                if s.sent[i] == '\n' { cut = i + 1; break }
             }
+            expected = cut
+        }
+        if start != expected {
+            broken.push(verify.FailureId.invariant("oldest", .Custom("dropped more or less than the oldest line")))
         }
     }
 }
@@ -65,5 +72,7 @@ test "a background log keeps the newest output and drops whole lines first" {
     assert graph.is_exhausted()
     assert graph.states_len() == 9841
     let mutant = verify.spec<LogCheck, LogState, u8>(LogCheck { keep_oldest: true })
-    verify.breaks("keep the oldest output", mutant.try_explore(.{}).verdict, .{ op: .Some("suffix") }).assert_caught()
+    verify.breaks("keep the oldest output", mutant.try_explore(.{}).verdict, .{ op: .Some("oldest") }).assert_caught()
+    let careless = verify.spec<LogCheck, LogState, u8>(LogCheck { ignore_lines: true })
+    verify.breaks("cut through short lines", careless.try_explore(.{}).verdict, .{ op: .Some("oldest") }).assert_caught()
 }

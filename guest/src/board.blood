@@ -19,6 +19,7 @@ priv fn detached_board(state: System, pid: u64) -> Option<u64> {
 // A live board that stops keeps its log and process slot until someone attaches or kills it.
 priv fn exited_board(state: System, pid: u64) -> Option<u64> {
     let .Some(slot) = locate(state, pid) else { return .None }
+    if state.tasks[slot].kind != kernel.abi.BOARD { return .None }
     if state.tasks[slot].wait is .Exited(status) { .Some(status) } else { .None }
 }
 
@@ -79,7 +80,10 @@ priv fn connect(mut state: System, pid: u64, byte: u64) -> bool {
 priv fn attach(mut state: System, pid: u64, byte: u64) -> u64 needs { Mmio } {
     let .Some(slot) = locate(state, pid) else { return 2 }
     if byte == kernel.abi.ATTACH && exited_board(state, pid) is .Some(status) {
+        let size = state.tasks[slot].log.size
+        let partial = size != 0 && state.tasks[slot].log.data[size - 1] != '\n'
         replay(mut state.tasks[slot].log)
+        if partial { put('\n') }
         let _ = remove(mut state, pid)
         return (pid << 32) | status
     }
@@ -107,6 +111,7 @@ priv fn request_key(mut state: System, slot: u64, poll: u64) -> bool {
 
 priv fn board_service(mut state: System, slot: u64, op: u64, arg: u64) -> u64 needs { Mmio } {
     if op == kernel.abi.READ && state.tasks[slot].live {
+        if arg > 1 { return 0 }
         if arg == 0 { state.tasks[slot].wait = .Console }
         return kernel.abi.EOF
     }

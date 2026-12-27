@@ -49,7 +49,7 @@ If the inner kernel powers off, the monitor returns any prefetched byte to the o
 
 Ctrl+Z leaves the board blocked in its read from the console, so the scheduler skips it. `bg PID` answers that read and marks the board live. From then on a poll for a key returns at once with nothing, and a blocking read parks the board until someone attaches. In between, the scheduler gives it ordinary 10 ms slices.
 
-A live board does not own the UART. The outer kernel appends its output to a [1,024-byte log](../guest/src/log.blood) instead. `bg` first asks the monitor to repeat the line it was on, so the log starts at a line boundary and holds the unfinished line at its end. `nest PID` prints the log and hands over the keyboard. When the log fills up, the oldest line goes first and the next attach reports the loss.
+A live board does not own the UART. The outer kernel appends its output to a [1,024-byte log](../guest/src/log.blood) instead. `bg` first asks the monitor to repeat the line it was on, so the log starts at a line boundary and holds the unfinished line at its end. `nest PID` prints the log and hands over the keyboard. When the log fills up, the oldest line goes first. A single line that fills the log loses its first half. The next attach reports either loss.
 
 A fork copies the log and the live state together with the registers. The timer can interrupt the interpreter at any instruction and the copy resumes there. If a live board powers off or faults, `ps` lists it as `done`. Its log and memory stay until `nest PID` prints the ending or `kill PID` discards it.
 

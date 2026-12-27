@@ -58,7 +58,7 @@ priv fn twins() needs { Syscall } {
     for slot in 0..count {
         let kind = Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.PROGRAM)
         if kind == kernel.abi.BOARD {
-            write("A board is already suspended. Use ps and nest PID.\n")
+            write("A board already exists. Use ps and nest PID.\n")
             return
         }
         if kind == 0 { available += 1 }

@@ -40,6 +40,18 @@ test "a full log reports what it dropped" {
     assert log.size == 1 && log.dropped && log.data[0] == 'b'
 }
 
+test "losing a blank line or half of a long one is reported too" {
+    let blank = Log {}
+    record(mut blank, '\n')
+    for _ in 0..1024u64 { record(mut blank, 'a') }
+    assert blank.size == 1024 && blank.dropped && blank.data[0] == 'a'
+    let long = Log {}
+    for _ in 0..1024u64 { record(mut long, 'a') }
+    assert !long.dropped
+    record(mut long, 'b')
+    assert long.size == 513 && long.dropped && long.data[512] == 'b'
+}
+
 test "a stopped background board keeps its slot until its status is read" {
     let state = System {}
     let job = Job {}
@@ -49,7 +61,7 @@ test "a stopped background board keeps its slot until its status is read" {
     state.tasks[2].wait = .Console
     assert run_board(mut state, 3) == 3
     assert stop(mut state, mut job, 2, kernel.abi.FAULTED)
-    assert exited_board(state, 3) is .Some(status) && status == kernel.abi.FAULTED
+    assert !state.tasks[2].live && exited_board(state, 3) is .Some(status) && status == kernel.abi.FAULTED
     assert inspect(state, 2, kernel.abi.BLOCKED) == 2 && inspect(state, 2, kernel.abi.PID) == 3
     assert run_board(mut state, 3) == kernel.abi.BAD_BOARD
     assert !connect(mut state, 3, kernel.abi.ATTACH)
