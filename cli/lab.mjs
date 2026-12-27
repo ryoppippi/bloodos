@@ -1,17 +1,14 @@
 import { isUtf8 } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
+import { localRequest } from './loopback.mjs'
 
 const sourceLimit = 16 * 1024
 const text = 'text/plain; charset=utf-8'
 
 function permitted(req, token) {
-  const host = '127.0.0.1:' + req.socket.localPort
+  if (!localRequest(req)) return false
   const { origin, 'sec-fetch-site': site } = req.headers
-  if (req.socket.remoteAddress !== '127.0.0.1' || req.headersDistinct.host?.length !== 1
-    || req.headers.host !== host) return false
-  if (site !== undefined && site !== 'same-origin' && site !== 'none') return false
-  if (origin !== undefined && origin !== 'http://' + host) return false
   return req.method === 'GET' || (origin !== undefined && site !== 'none'
     && req.headers['x-bloodos-lab'] === token)
 }

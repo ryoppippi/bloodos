@@ -1,17 +1,7 @@
 import { createServer } from 'node:http'
+import { localRequest } from './loopback.mjs'
 
 const limit = 4096
-
-function permitted(req) {
-  const { host, origin, 'sec-fetch-site': site } = req.headers
-  const port = req.socket.localPort
-  const suffix = port === 80 ? '' : ':' + port
-  return req.socket.remoteAddress === '127.0.0.1'
-    && req.headersDistinct.host?.length === 1
-    && (host === '127.0.0.1' + suffix || host === 'localhost' + suffix)
-    && (origin === undefined || origin === 'http://' + host)
-    && (site === undefined || site === 'same-origin' || site === 'none')
-}
 
 function respond(res, output) {
   if (!Buffer.isBuffer(output) || output.length > limit) return res.writeHead(502).end()
@@ -50,7 +40,7 @@ export function createHttpBridge(run) {
     connectionsCheckingInterval: 1000,
   }, async (req, res) => {
     res.setHeader('Connection', 'close')
-    if (!permitted(req)) return res.writeHead(403).end()
+    if (!localRequest(req, { allowLocalhost: true })) return res.writeHead(403).end()
     if (!/^\/[!-~]*$/.test(req.url) || req.url.includes('#')) return res.writeHead(400).end()
     if (busy) return res.writeHead(503).end()
 

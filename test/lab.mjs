@@ -41,7 +41,7 @@ async function start(t, compile) {
     'x-bloodos-lab': token,
   }
   const post = (body, extra) => send('POST', '/compile', { ...headers, ...extra }, body)
-  return { send, open, headers, post, token }
+  return { send, open, headers, post, token, server }
 }
 
 test('each lab serves its own key and compiles exact UTF-8 bytes at both limits', async t => {
@@ -57,6 +57,18 @@ test('each lab serves its own key and compiles exact UTF-8 bytes at both limits'
   assert.equal(result.status, 200)
   assert.equal(result.type, 'application/octet-stream')
   assert.deepEqual(result.body, output)
+})
+
+test('browsers omit the default port from both Host and Origin', async t => {
+  const { post, send, server } = await start(t, async () => Buffer.from('elf'))
+  server.prependListener('request', req => {
+    Object.defineProperty(req.socket, 'localPort', { value: 80 })
+  })
+  const headers = { host, origin: 'http://' + host }
+  assert.equal((await send('GET', '/', headers)).status, 200)
+  assert.equal((await post('x', headers)).status, 200)
+  assert.equal((await post('x', { ...headers, origin: 'http://127.0.0.1:8080' })).status, 403)
+  assert.equal((await post('x', { host: 'localhost', origin: 'http://localhost' })).status, 403)
 })
 
 test('denies foreign requests, unsupported routes and malformed sources before compiling', async t => {
