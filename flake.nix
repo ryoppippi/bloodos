@@ -7,8 +7,18 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  inputs.rust-overlay = {
+    url = "github:oxalica/rust-overlay";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
-    { nixpkgs, blood-nix, ... }:
+    {
+      nixpkgs,
+      blood-nix,
+      rust-overlay,
+      ...
+    }:
     let
       sources = {
         version = "0.0.24";
@@ -61,6 +71,12 @@
           pkgs = nixpkgs.legacyPackages.${system};
           blood = blood-nix.packages.${system}.blood.override { inherit sources; };
           llvm = pkgs.llvmPackages_21;
+          rust = (rust-overlay.lib.mkRustBin { } pkgs).stable."1.100.1".minimal.override {
+            targets = [
+              "wasm32-unknown-unknown"
+              "aarch64-unknown-none-softfloat"
+            ];
+          };
           tools = [
             blood
             llvm.clang-unwrapped
@@ -68,12 +84,43 @@
             llvm.llvm
             pkgs.coreutils
           ];
+          guestTools = tools ++ [
+            pkgs.qemu
+            pkgs.stdenv.cc
+          ];
+          developmentTools = guestTools ++ [
+            rust
+            pkgs.nodejs_24
+          ];
           image = pkgs.runCommand "bloodos-image" { nativeBuildInputs = tools; } ''
             ${setup}
             cp -R ${guest}/. .
             sh build.sh
             mkdir -p "$out"
             cp build/kernel.elf build/user.elf "$out/"
+          '';
+          machine = pkgs.runCommand "bloodos-machine" { nativeBuildInputs = [ rust ]; } ''
+            cp -R ${./machine} machine
+            sh machine/build.sh
+            mkdir -p "$out"
+            cp build/machine.wasm "$out/"
+          '';
+          web = pkgs.runCommand "bloodos-web" { nativeBuildInputs = [ pkgs.nodejs_24 ]; } ''
+            cp -R ${./web} web
+            mkdir -p build "$out"
+            cp ${image}/kernel.elf ${machine}/machine.wasm build/
+            node web/pack.mjs
+            cp build/bloodos.html "$out/"
+          '';
+          openWeb = pkgs.writeShellScript "bloodos-web" ''
+            file=${web}/bloodos.html
+            if [ "''${1-}" = "--path" ]; then
+              printf '%s\n' "$file"
+              exit 0
+            fi
+            exec ${
+              if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/open" else "${pkgs.xdg-utils}/bin/xdg-open"
+            } "$file"
           '';
           launch = pkgs.writeShellApplication {
             name = "bloodos";
@@ -86,36 +133,55 @@
         {
           packages = {
             default = launch;
-            inherit image;
+            inherit image web;
           };
-          devShells.default = pkgs.mkShellNoCC { packages = tools ++ [ pkgs.qemu ]; };
-          checks.guest =
-            pkgs.runCommand "bloodos-tests"
-              {
-                nativeBuildInputs = tools ++ [
-                  pkgs.qemu
-                  pkgs.stdenv.cc
-                ];
-              }
+          apps.web = {
+            type = "app";
+            program = "${openWeb}";
+            meta.description = "Open the offline BloodOS console in the default browser";
+          };
+          devShells.default = pkgs.mkShellNoCC { packages = developmentTools; };
+          checks.machine =
+            pkgs.runCommand "bloodos-machine-tests" { nativeBuildInputs = developmentTools; }
               ''
                 ${setup}
-                cp -R ${guest}/. .
-                blood check
-                blood lint
-                blood test --engine vm
-                blood test --engine native
+                cp -R ${
+                  source [
+                    ./test
+                    ./machine
+                    ./web
+                    ./kernel.ld
+                    ./qemu.sh
+                  ]
+                }/. .
                 mkdir -p build
-                cp ${./qemu.sh} qemu.sh
-                cp ${image}/kernel.elf build/
-                sh ${./test/qemu.sh}
+                cp ${image}/kernel.elf ${machine}/machine.wasm build/
+                cp ${outputs.${system}.checks.guest}/{input.bin,serial.log} build/
+                sh test/machine.sh
+                test -s ${web}/bloodos.html
                 mkdir -p "$out"
-                cp build/serial.log "$out/"
+                cp build/exceptions.log "$out/"
               '';
+          checks.guest = pkgs.runCommand "bloodos-tests" { nativeBuildInputs = guestTools; } ''
+            ${setup}
+            cp -R ${guest}/. .
+            blood check
+            blood lint
+            blood test --engine vm
+            blood test --engine native
+            mkdir -p build
+            cp ${./qemu.sh} qemu.sh
+            cp ${image}/kernel.elf build/
+            sh ${./test/qemu.sh}
+            mkdir -p "$out"
+            cp build/input.bin build/serial.log "$out/"
+          '';
         }
       );
     in
     {
       packages = eachSystem (system: outputs.${system}.packages);
+      apps = eachSystem (system: outputs.${system}.apps);
       devShells = eachSystem (system: outputs.${system}.devShells);
       checks = eachSystem (system: outputs.${system}.checks);
     };
