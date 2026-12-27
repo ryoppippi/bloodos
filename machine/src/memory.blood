@@ -8,6 +8,8 @@ priv fn ram_offset(ram: [u8], pa: u64, size: u64) -> Option<u64> {
 }
 
 priv fn read_le(ram: [u8], start: u64, size: u64) -> u64 {
+    if size == 8 { return std.bytes.load_u64_le(ram, start) }
+    if size == 4 { return std.bytes.load_u32_le(ram, start).to_u64() }
     let value = 0u64
     for j in 0u64..size {
         value = value | (ram[start + j].to_u64() << (j * 8).to_u32())
@@ -29,7 +31,7 @@ priv fn translate(c: Cpu, ram: [u8], va: u64, access: Access) -> u64 fails { Fau
         let .Some(start) = ram_offset(ram, slot, 8) else {
             fail .Abort { access, va, status: 0x14 + level }
         }
-        let desc = read_le(ram, start, 8)
+        let desc = std.bytes.load_u64_le(ram, start)
         if (desc & 1) == 0 || level == 3 && (desc & 2) == 0 {
             fail .Abort { access, va, status: 4 + level }
         }
@@ -63,7 +65,7 @@ priv fn fetch(c: Cpu, ram: [u8], va: u64) -> u32 fails { Fault } {
     let .Some(start) = ram_offset(ram, pa, 4) else {
         fail .Abort { access: .Fetch, va, status: 0x10 }
     }
-    read_le(ram, start, 4).to_u32()
+    std.bytes.load_u32_le(ram, start)
 }
 
 priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>) -> u64 fails { Fault } {
@@ -95,6 +97,14 @@ priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>
         end = off
     }
     if write is .Some(value) {
+        if first == 8 {
+            std.bytes.store_u64_le_slice(mut ram, start, value)
+            return value
+        }
+        if first == 4 && remaining == 0 {
+            std.bytes.store_u32_le_slice(mut ram, start, (value & 0xffffffff).to_u32())
+            return value
+        }
         for j in 0u64..size.to_u64() {
             let index = if j < first { start + j } else { end + (j - first) }
             ram[index] = ((value >> (j * 8).to_u32()) & 255).to_u8()
