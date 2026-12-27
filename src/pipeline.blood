@@ -1,0 +1,91 @@
+namespace kernel.user
+
+@derive(Copy)
+priv struct Pipeline {
+    kinds: u64 = 0
+    literal: bool = false
+    start: u64 = 0
+    end: u64 = 0
+    target: u64 = 0
+    limit: u64 = 0
+    append: bool = false
+}
+
+priv fn skip_spaces(line: [u8], from: u64) -> u64 {
+    let i = from
+    while i < line.len() && line[i] == ' ' { i += 1 }
+    i
+}
+
+priv fn segment_end(line: [u8], from: u64) -> u64 {
+    for i in from..line.len() {
+        if line[i] == '|' || line[i] == '<' || line[i] == '>' { return i }
+    }
+    line.len()
+}
+
+priv fn trim_end(line: [u8], from: u64, until: u64) -> u64 {
+    let i = until
+    while i > from && line[i - 1] == ' ' { i -= 1 }
+    i
+}
+
+priv fn stage_kind(name: [u8], args: [u8]) -> Option<u64> {
+    if same(name, "wc") {
+        if args.len() == 0 { return .Some(kernel.abi.WC) }
+        if same(args, "-c") { return .Some(kernel.abi.BYTES) }
+        if same(args, "-w") { return .Some(kernel.abi.WORDS) }
+        if same(args, "-l") { return .Some(kernel.abi.LINES) }
+    }
+    if args.len() != 0 { return .None }
+    if same(name, "app") { return .Some(kernel.abi.APP) }
+    if same(name, "upper") { return .Some(kernel.abi.UPPER) }
+    if same(name, "lower") { return .Some(kernel.abi.LOWER) }
+    if same(name, "cat") { return .Some(kernel.abi.COPY) }
+    .None
+}
+
+priv fn pipeline(line: [u8]) -> Option<Pipeline> {
+    let plan = Pipeline {}
+    let pos = 0u64
+    for stage in 0..4u64 {
+        let begin = skip_spaces(line, pos)
+        pos = segment_end(line, begin)
+        let end = trim_end(line, begin, pos)
+        let split = begin + word_end(line[begin..end])
+        let name = line[begin..split]
+        let start = skip_spaces(line[..end], split)
+        let args = line[start..end]
+        if same(name, "echo") || (same(name, "cat") && args.len() != 0) {
+            if stage != 0 { return .None }
+            plan.literal = same(name, "echo")
+            if !plan.literal && !kernel.abi.valid_name(args) { return .None }
+            plan.start = start
+            plan.end = end
+            plan.kinds = kernel.abi.COPY
+        } else {
+            let .Some(kind) = stage_kind(name, args) else { return .None }
+            plan.kinds |= kind << (stage * 8)
+        }
+        if pos < line.len() && line[pos] == '<' {
+            if stage != 0 || plan.literal || plan.end != 0 { return .None }
+            plan.start = skip_spaces(line, pos + 1)
+            pos = segment_end(line, plan.start)
+            plan.end = trim_end(line, plan.start, pos)
+            if !kernel.abi.valid_name(line[plan.start..plan.end]) { return .None }
+        }
+        if pos == line.len() { return .Some(plan) }
+        if line[pos] == '>' {
+            pos += 1
+            plan.append = pos < line.len() && line[pos] == '>'
+            if plan.append { pos += 1 }
+            plan.target = skip_spaces(line, pos)
+            plan.limit = trim_end(line, plan.target, line.len())
+            if !kernel.abi.valid_name(line[plan.target..plan.limit]) { return .None }
+            return .Some(plan)
+        }
+        if line[pos] != '|' { return .None }
+        pos += 1
+    }
+    .None
+}

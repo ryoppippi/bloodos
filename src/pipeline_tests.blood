@@ -1,0 +1,90 @@
+namespace kernel.user
+
+test "four stages pack in execution order and retain filename ranges" {
+    let line: [u8] = "  cat f|upper | cat |wc -c>w  "
+    let .Some(p) = pipeline(line) else { assert false; return }
+    assert p.kinds == 0x0a090609
+    assert !p.literal && !p.append
+    assert same(line[p.start..p.end], "f")
+    assert same(line[p.target..p.limit], "w")
+}
+
+test "input on the first stage and append on the last accept sixteen byte names" {
+    let line: [u8] = "app < A-b_0123456789.z |lower|wc   -w >> 0123456789abcdef "
+    let .Some(p) = pipeline(line) else { assert false; return }
+    assert p.kinds == 0x0b0705
+    assert !p.literal && p.append
+    assert same(line[p.start..p.end], "A-b_0123456789.z")
+    assert same(line[p.target..p.limit], "0123456789abcdef")
+}
+
+test "echo preserves internal spaces without adding a newline" {
+    let line: [u8] = "echo  a  b  | wc -l"
+    let .Some(p) = pipeline(line) else { assert false; return }
+    assert p.literal && p.kinds == 0x0c09
+    assert same(line[p.start..p.end], "a  b")
+    assert p.target == 0 && p.limit == 0 && !p.append
+    let .Some(empty) = pipeline("echo|wc") else { assert false; return }
+    assert empty.literal && empty.start == empty.end && empty.kinds == 0x0809
+    let .Some(copy) = pipeline("cat") else { assert false; return }
+    assert !copy.literal && copy.start == 0 && copy.end == 0
+}
+
+test "invalid stages and misplaced sources are rejected" {
+    assert pipeline("") is .None
+    assert pipeline("  ") is .None
+    assert pipeline("|cat") is .None
+    assert pipeline("cat | ") is .None
+    assert pipeline("cat||wc") is .None
+    assert pipeline("cat|app|cat|wc|lower") is .None
+    assert pipeline("app x") is .None
+    assert pipeline("wc -cw") is .None
+    assert pipeline("wc -c -w") is .None
+    assert pipeline("unknown") is .None
+    assert pipeline("cat|echo") is .None
+    assert pipeline("cat|cat f") is .None
+    assert pipeline("cat a b") is .None
+    assert pipeline("cat a<b") is .None
+    assert pipeline("echo <f") is .None
+    assert pipeline("<f cat") is .None
+    assert pipeline("cat|wc<f") is .None
+    assert pipeline("upper<a<b") is .None
+}
+
+test "redirection requires exactly one valid filename" {
+    assert pipeline("cat <") is .None
+    assert pipeline("cat < |wc") is .None
+    assert pipeline("cat >") is .None
+    assert pipeline("cat >> ") is .None
+    assert pipeline("cat >>>f") is .None
+    assert pipeline("cat >f|wc") is .None
+    assert pipeline("cat >f >g") is .None
+    assert pipeline("cat >f <g") is .None
+    assert pipeline("cat .") is .None
+    assert pipeline("lower<..") is .None
+    assert pipeline("cat >a/b") is .None
+    assert pipeline("wc<a?") is .None
+    assert pipeline("cat 0123456789abcdefg") is .None
+    assert pipeline("app>>0123456789abcdefg") is .None
+}
+
+test "word counts use ASCII whitespace and include an unterminated final word" {
+    let counts = Counts {}
+    assert counts.lines == 0 && counts.words == 0 && counts.bytes == 0
+    for byte in [32u64, 9, 65, 66, 13, 10, 10, 0, 11, 255, 12, 67] {
+        count_byte(mut counts, byte)
+    }
+    assert counts.lines == 2 && counts.words == 4 && counts.bytes == 12
+}
+
+test "case filters change only ASCII letters and copy preserves all bytes" {
+    for byte in 0..256u64 {
+        assert convert_byte(kernel.abi.COPY, byte) == byte
+        let upper = convert_byte(kernel.abi.UPPER, byte)
+        let lower = convert_byte(kernel.abi.LOWER, byte)
+        if byte >= 97 && byte <= 122 { assert upper + 32 == byte }
+        else { assert upper == byte }
+        if byte >= 65 && byte <= 90 { assert lower == byte + 32 }
+        else { assert lower == byte }
+    }
+}

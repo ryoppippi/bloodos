@@ -1,0 +1,55 @@
+namespace kernel.user
+
+@derive(Copy)
+priv struct Counts {
+    lines: u64 = 0
+    words: u64 = 0
+    bytes: u64 = 0
+    in_word: bool = false
+}
+
+priv fn count_byte(mut counts: Counts, byte: u64) {
+    counts.bytes += 1
+    if byte == 10 { counts.lines += 1 }
+    let space = byte == 32 || (byte >= 9 && byte <= 13)
+    if !space && !counts.in_word { counts.words += 1 }
+    counts.in_word = !space
+}
+
+priv fn convert_byte(kind: u64, byte: u64) -> u64 {
+    if kind == kernel.abi.UPPER && byte >= 97 && byte <= 122 { return byte - 32 }
+    if kind == kernel.abi.LOWER && byte >= 65 && byte <= 90 { return byte + 32 }
+    byte
+}
+
+priv fn emit_count(value: u64, separator: u64) -> bool needs { Syscall } {
+    let divisor = 1u64
+    while value / divisor >= 10 { divisor *= 10 }
+    while divisor != 0 {
+        let digit = value / divisor % 10
+        if Syscall.call(kernel.abi.WRITE, 48 + digit, 0) != 1 { return false }
+        divisor /= 10
+    }
+    Syscall.call(kernel.abi.WRITE, separator, 0) == 1
+}
+
+priv fn filter(kind: u64) -> u64 needs { Syscall } {
+    if kind < kernel.abi.UPPER || kind > kernel.abi.LINES { return 1 }
+    let counting = kind == kernel.abi.WC || kind >= kernel.abi.BYTES
+    let counts = Counts {}
+    while true {
+        let byte = Syscall.call(kernel.abi.READ, 0, 0)
+        if byte == kernel.abi.EOF { break }
+        if counting { count_byte(mut counts, byte) }
+        else if Syscall.call(kernel.abi.WRITE, convert_byte(kind, byte), 0) != 1 { return 1 }
+    }
+    if !counting { return 0 }
+    if kind == kernel.abi.WC {
+        if !emit_count(counts.lines, 32) { return 1 }
+        if !emit_count(counts.words, 32) { return 1 }
+    }
+    let last = if kind == kernel.abi.LINES { counts.lines }
+        else if kind == kernel.abi.WORDS { counts.words }
+        else { counts.bytes }
+    if emit_count(last, 10) { 0 } else { 1 }
+}
