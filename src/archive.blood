@@ -1,0 +1,76 @@
+namespace kernel
+
+priv const MAX_ARCHIVE: u64 = 8192
+
+priv fn archive_checksum(bytes: [u8]) -> u64 {
+    let hash = 2166136261u64
+    for byte in bytes {
+        hash = ((hash ^ byte.to_u64()) * 16777619) & 0xffffffff
+    }
+    hash
+}
+
+priv fn seal_archive(mut bytes: [u8], end: u64) {
+    let hash = archive_checksum(bytes[..end])
+    for i in 0..4u64 {
+        bytes[end + i] = ((hash >> (8 * i)) & 255).to_u8()
+    }
+}
+
+priv fn encode_files(files: Files, mut bytes: [u8]) -> u64 {
+    let used = 9u64
+    let count = 0u8
+    for file in files.items {
+        if file.length == 0 { continue }
+        used += 3 + file.length + file.size
+        count += 1
+    }
+    if used > bytes.len() || used > MAX_ARCHIVE { return 0 }
+
+    let magic: [u8] = "BFS1"
+    for i in 0..magic.len() { bytes[i] = magic[i] }
+    bytes[4] = count
+    let pos = 5u64
+    for file in files.items {
+        if file.length == 0 { continue }
+        bytes[pos] = file.length.to_u8()
+        bytes[pos + 1] = (file.size & 255).to_u8()
+        bytes[pos + 2] = (file.size >> 8).to_u8()
+        pos += 3
+        for i in 0..file.length { bytes[pos + i] = file.name[i] }
+        pos += file.length
+        for i in 0..file.size { bytes[pos + i] = file.data[i] }
+        pos += file.size
+    }
+    seal_archive(mut bytes, pos)
+    used
+}
+
+priv fn decode_files(bytes: [u8]) -> Option<Files> {
+    if bytes.len() < 9 || bytes.len() > MAX_ARCHIVE { return .None }
+    if !std.slice.eq<u8>(bytes[..4], "BFS1") { return .None }
+    let end = bytes.len() - 4
+    let hash = archive_checksum(bytes[..end])
+    for i in 0..4u64 {
+        if bytes[end + i] != ((hash >> (8 * i)) & 255).to_u8() { return .None }
+    }
+
+    let files = Files {}
+    let count = bytes[4].to_u64()
+    if count > files.items.len() { return .None }
+    let pos = 5u64
+    for _ in 0..count {
+        if end - pos < 3 { return .None }
+        let length = bytes[pos].to_u64()
+        let size = bytes[pos + 1].to_u64() | (bytes[pos + 2].to_u64() << 8)
+        pos += 3
+        if length + size > end - pos { return .None }
+        let name = bytes[pos..pos + length]
+        pos += length
+        if lookup(files, name) is .Some(_) { return .None }
+        if !(store(mut files, name, bytes[pos..pos + size]) is .Saved) { return .None }
+        pos += size
+    }
+    if pos != end { return .None }
+    .Some(move files)
+}

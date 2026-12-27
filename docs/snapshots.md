@@ -1,0 +1,40 @@
+# BFS1 file snapshots
+
+A snapshot contains the occupied RAM files in slot order. Empty files keep their
+names. Vacant slots take no space, so restored slot numbers can change.
+
+| Field | Encoding |
+| --- | --- |
+| Magic | Four ASCII bytes `BFS1` |
+| File count | One byte, 0 to 8 |
+| Records | Exactly one record per occupied file |
+| Checksum | Four bytes, little-endian FNV-1a over everything before this field |
+
+Each record starts with a one-byte name length and a two-byte little-endian
+content length. The name follows immediately, then the raw content. There are
+no terminators or padding. Names are unique, case-sensitive and 1 to 16 bytes
+long. They may contain ASCII letters, digits, hyphens, underscores and dots.
+The names `.` and `..` are reserved. Content may contain any byte and occupies
+0 to 512 bytes.
+
+Start the checksum at `0x811c9dc5`. For each byte in order, XOR it into the
+accumulator, multiply by `0x01000193` and keep the low 32 bits. This detects
+accidental corruption and provides no authentication.
+
+For example, a single file named `a` containing the bytes `00 ff` encodes as
+
+```text
+42 46 53 31 01 01 02 00 61 00 ff 51 8e bd 13
+```
+
+## Kernel interface
+
+`encode_files` writes into a caller-supplied buffer and returns the number of
+bytes used. It returns zero without writing if the buffer is too small. An
+empty snapshot uses 9 bytes. Eight files with maximum-length names and content
+use 4,257 bytes. The archive limit is 8,192 bytes including the checksum.
+
+Pass only the used prefix to `decode_files`. It builds a fresh table and returns
+`.None` for any malformed input, including duplicate names, truncation and
+trailing bytes. Replace the live table only after receiving `.Some(files)`.
+The codec uses fixed storage and performs no I/O.

@@ -1,0 +1,159 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv enum Contents { Missing, X, Y, XY }
+
+@derive(Copy, Eq, Hash)
+priv struct Directory {
+    a: Contents = .Missing
+    b: bool = false
+}
+
+@derive(Copy, Eq, Hash)
+priv struct FileState {
+    live: Directory = Directory {}
+    saved: Option<Directory> = .None
+    invalid: bool = false
+}
+
+@derive(Copy)
+priv enum FileAction { WriteA, WriteB, Append, Overflow, RemoveA, RemoveB, Save, Restore }
+
+@derive(Copy)
+priv struct FileModel {}
+
+impl verify.Model<FileState, FileAction> for FileModel {
+    fn init(_m: Self, mut out: Vec<FileState>) {
+        out.push(FileState {})
+    }
+
+    fn actions(_m: Self, s: FileState, mut out: Vec<FileAction>) {
+        out.push(.WriteA)
+        out.push(.WriteB)
+        if s.live.a == .Missing || s.live.a == .X { out.push(.Append) }
+        if s.live.a != .Missing { out.push(.Overflow) }
+        out.push(.RemoveA)
+        out.push(.RemoveB)
+        out.push(.Save)
+        if s.saved is .Some(_) { out.push(.Restore) }
+    }
+
+    fn step(_m: Self, s: FileState, action: FileAction) -> Option<FileState> {
+        let next = s
+        match action {
+            .WriteA => next.live.a = .X
+            .WriteB => next.live.b = true
+            .Append => next.live.a = if s.live.a == .Missing { .Y } else { .XY }
+            .Overflow => {}
+            .RemoveA => next.live.a = .Missing
+            .RemoveB => next.live.b = false
+            .Save => next.saved = .Some(s.live)
+            .Restore => {
+                let .Some(saved) = s.saved else { return .None }
+                next.live = saved
+            }
+        }
+        .Some(next)
+    }
+}
+
+impl verify.Named<FileAction> for FileModel {
+    fn action_name(_m: Self, action: FileAction) -> str {
+        match action {
+            .WriteA => "write a"
+            .WriteB => "write b"
+            .Append => "append y"
+            .Overflow => "append 512 bytes"
+            .RemoveA => "remove a"
+            .RemoveB => "remove b"
+            .Save => "save"
+            .Restore => "restore"
+        }
+    }
+}
+
+priv fn directory(files: Files) -> Option<Directory> {
+    let d = Directory {}
+    for file in files.items {
+        if file.length == 0 { continue }
+        let name = file.name[..file.length]
+        let data = file.data[..file.size]
+        if std.slice.eq<u8>(name, "a") && d.a == .Missing {
+            if std.slice.eq<u8>(data, "x") { d.a = .X }
+            else if std.slice.eq<u8>(data, "y") { d.a = .Y }
+            else if std.slice.eq<u8>(data, "xy") { d.a = .XY }
+            else { return .None }
+        } else if std.slice.eq<u8>(name, "b") && !d.b && std.slice.eq<u8>(data, "z") {
+            d.b = true
+        } else { return .None }
+    }
+    .Some(d)
+}
+
+priv struct RamFiles {
+    files: Files = Files {}
+    archive: [u8; 32] = [0; 32]
+    used: u64 = 0
+    remove_on_overflow: bool = false
+}
+
+impl verify.Sut<FileState, FileAction> for RamFiles {
+    fn reset(mut r: Self) {
+        r.files = Files {}
+        r.used = 0
+    }
+
+    fn apply(mut r: Self, action: FileAction) fails { verify.Refused } {
+        let ok = match action {
+            .WriteA => store(mut r.files, "a", "x") is .Saved
+            .WriteB => store(mut r.files, "b", "z") is .Saved
+            .Append => append_file(mut r.files, "a", "y") is .Saved
+            .Overflow => {
+                let bytes: [u8; 512] = [0; 512]
+                let refused = append_file(mut r.files, "a", bytes[..]) is .TooLong
+                if r.remove_on_overflow { let _ = unlink(mut r.files, "a") }
+                refused
+            }
+            .RemoveA => {
+                let .Some(before) = directory(r.files) else { fail verify.Refused {} }
+                unlink(mut r.files, "a") == (before.a != .Missing)
+            }
+            .RemoveB => {
+                let .Some(before) = directory(r.files) else { fail verify.Refused {} }
+                unlink(mut r.files, "b") == before.b
+            }
+            .Save => {
+                r.used = encode_files(r.files, mut r.archive[..])
+                r.used != 0
+            }
+            .Restore => {
+                let .Some(files) = decode_files(r.archive[..r.used]) else { fail verify.Refused {} }
+                r.files = move files
+                true
+            }
+        }
+        if !ok { fail verify.Refused {} }
+    }
+
+    fn observe(r: Self) -> FileState {
+        let invalid = FileState { invalid: true }
+        let .Some(live) = directory(r.files) else { return invalid }
+        if r.used == 0 { return FileState { live } }
+        let .Some(files) = decode_files(r.archive[..r.used]) else { return invalid }
+        let .Some(saved) = directory(files) else { return invalid }
+        FileState { live, saved: .Some(saved) }
+    }
+}
+
+@tag("verify")
+test "RAM files preserve atomic edits and recover saved contents" {
+    let spec = verify.spec<FileModel, FileState, FileAction>(FileModel {})
+    let graph = spec.explore(.{ max_states: .Some(80) })
+    assert graph.is_exhausted() && graph.states_len() == 8 * 9
+    assert graph.generated_edges() == 72 * 5 + 36 + 54 + 64
+    let ram = RamFiles {}
+    spec.conform(graph, mut ram, .{})
+    let mutant = RamFiles { remove_on_overflow: true }
+    let proof = spec.try_conform(graph, mut mutant, .{})
+    verify.breaks("overflow removes a", proof, .{ kind: .Some(.ConformDrift) }).assert_caught()
+}

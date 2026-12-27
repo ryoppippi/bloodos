@@ -1,0 +1,98 @@
+namespace kernel
+
+test "BFS1 matches a known binary fixture and rejects every truncated prefix" {
+    let expected: [u8; 15] = [66, 70, 83, 49, 1, 1, 2, 0, 97, 0, 255, 0x51, 0x8e, 0xbd, 0x13]
+    let files = Files {}
+    assert store(mut files, "a", expected[9..11]) is .Saved
+    let bytes: [u8; 15] = [0; 15]
+    assert encode_files(files, mut bytes) == 15
+    assert std.slice.eq<u8>(bytes, expected)
+    let .Some(restored) = decode_files(bytes) else { assert false; return }
+    assert lookup(restored, "a") is .Some(0)
+    assert restored.items[0].size == 2
+    assert std.slice.eq<u8>(restored.items[0].data[..2], expected[9..11])
+    for i in 0..bytes.len() { assert decode_files(bytes[..i]) is .None }
+    bytes[9] = 1
+    assert decode_files(bytes) is .None
+    bytes[9] = 0
+    bytes[14] = 0
+    assert decode_files(bytes) is .None
+}
+
+test "empty stores and empty files survive gaps in the file table" {
+    let files = Files {}
+    let bytes: [u8; 32] = [0; 32]
+    assert encode_files(files, mut bytes) == 9
+    let .Some(empty) = decode_files(bytes[..9]) else { assert false; return }
+    assert vacant(empty) is .Some(0)
+    assert store(mut files, "gone", "old") is .Saved
+    assert store(mut files, "empty", "") is .Saved
+    assert unlink(mut files, "gone")
+    assert encode_files(files, mut bytes) == 17
+    let .Some(restored) = decode_files(bytes[..17]) else { assert false; return }
+    assert lookup(restored, "gone") is .None
+    assert lookup(restored, "empty") is .Some(0)
+    assert restored.items[0].size == 0
+}
+
+test "all eight maximum length names and binary files fit exactly" {
+    let files = Files {}
+    let keys: [u8] = "abcdefghijklmnopqrstuvw"
+    let data: [u8; 512] = [0; 512]
+    for i in 0..data.len() { data[i] = (i & 255).to_u8() }
+    for i in 0..8u64 {
+        assert store(mut files, keys[i..i + 16], data) is .Saved
+    }
+    let short: [u8; 4256] = [0; 4256]
+    assert encode_files(files, mut short) == 0
+    let bytes: [u8; 4257] = [0; 4257]
+    assert encode_files(files, mut bytes) == bytes.len()
+    assert bytes[6] == 0 && bytes[7] == 2
+    let .Some(restored) = decode_files(bytes) else { assert false; return }
+    for i in 0..8u64 {
+        let .Some(j) = lookup(restored, keys[i..i + 16]) else { assert false; return }
+        assert restored.items[j].size == 512
+        assert std.slice.eq<u8>(restored.items[j].data, data)
+    }
+}
+
+test "a valid checksum cannot hide invalid records or trailing bytes" {
+    let bytes: [u8; 17] = [66, 70, 83, 49, 2, 1, 0, 0, 97, 1, 0, 0, 97, 0, 0, 0, 0]
+    seal_archive(mut bytes, 13)
+    assert decode_files(bytes) is .None
+    bytes[12] = '.'
+    seal_archive(mut bytes, 13)
+    assert decode_files(bytes) is .None
+    bytes[12] = 'b'
+    seal_archive(mut bytes, 13)
+    assert decode_files(bytes) is .Some(_)
+    bytes[4] = 1
+    seal_archive(mut bytes, 13)
+    assert decode_files(bytes) is .None
+    bytes[4] = 9
+    seal_archive(mut bytes, 13)
+    assert decode_files(bytes) is .None
+    bytes[4] = 2
+    bytes[10] = 1
+    seal_archive(mut bytes, 13)
+    assert decode_files(bytes) is .None
+    seal_archive(mut bytes, 11)
+    assert decode_files(bytes[..15]) is .None
+    bytes[0] = 'X'
+    bytes[4] = 0
+    seal_archive(mut bytes, 5)
+    assert decode_files(bytes[..9]) is .None
+}
+
+test "a complete record cannot exceed file capacity" {
+    let bytes: [u8; 526] = [0; 526]
+    let header: [u8] = "BFS1"
+    for i in 0..4u64 { bytes[i] = header[i] }
+    bytes[4] = 1
+    bytes[5] = 1
+    bytes[6] = 1
+    bytes[7] = 2
+    bytes[8] = 'a'
+    seal_archive(mut bytes, 522)
+    assert decode_files(bytes) is .None
+}
