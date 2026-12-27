@@ -220,7 +220,7 @@ test('strict boots reject a missing or malformed ELF before the shell can run', 
   assert.match(valid.toString(), /Hello, BloodOS!\n/)
 })
 
-test('the loader restores writable data and clears every byte of a reused multi-page BSS', () => {
+test('reused tasks start with clean thread pointers, data and multi-page BSS', () => {
   const program = readFileSync('build/pages.elf')
   const log = session(bootRecord({ program }), 'app\rapp\rmem\rhalt\r').toString()
   assert.match(log, /app\nK\nblood> app\nK\nblood> mem\n50\/64 pages free/)

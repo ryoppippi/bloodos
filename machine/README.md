@@ -18,7 +18,7 @@ Instantiate a fresh module per reset. Supply `env.tx(byte)` as a synchronous UAR
 - `rx(byte)` queues the low byte and returns 1 on success or 0 if the 1,024-byte queue is full.
 - `pc()` is the next address or the offending address on failure. `instruction()` is the last fetched word or zero after a failed fetch. `ticks()` counts delivered timer IRQs. `el()` returns 0 or 1.
 
-At EL0, unsupported instructions enter the lower-level synchronous vector as undefined instructions. BRK, trapped WFI and denied counter reads or DAIF operations report their own syndromes. ELR points to the faulting instruction, except for SVC which saves the following address. The guest handler chooses which task to resume. Only EL1 can access MMIO or wait for interrupts. The interpreter always traps EL0 WFI, matching QEMU with SCTLR_EL1.nTWI cleared.
+At EL0, unsupported instructions enter the lower-level synchronous vector as undefined instructions. BRK, trapped WFI and denied counter reads or DAIF operations report their own syndromes. ELR points to the faulting instruction, except for SVC which saves the following address. The guest handler chooses which task to resume. Both exception levels can read and write TPIDR_EL0. Only EL1 can access TPIDR_EL1, access MMIO or wait for interrupts. The interpreter always traps EL0 WFI, matching QEMU with SCTLR_EL1.nTWI cleared.
 
 The virtual counter runs at 1 MHz and advances by one per instruction attempt. WFI can skip ahead to an enabled, unmasked timer deadline. Queued UART input can also wake WFI when the guest enables the receive interrupt. The PL011 subset supports data, flags and a receive interrupt on SPI 33. The GICv2 subset models this input and physical timer PPI 30. Idle time does not advance the clock.
 

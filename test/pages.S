@@ -21,6 +21,15 @@ _start:
     b.eq read_virtual
     cmp x0, #9
     b.eq wait_irq
+    mrs x3, tpidr_el0
+    cbnz x3, failed
+    mov x3, #0x55000000000000
+    msr tpidr_el0, x3
+    mov x0, #3
+    svc #0
+    mrs x4, tpidr_el0
+    cmp x3, x4
+    b.ne failed
     adr x2, marker
     ldrb w3, [x2]
     cmp w3, #77

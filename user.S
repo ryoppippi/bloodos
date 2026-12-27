@@ -6,9 +6,13 @@ _user:
     b probe
 counter:
     str x0, [sp, #-16]!
+    msr tpidr_el0, x0
 1:  add x1, x1, #1
     ldr x0, [sp]
-    b 1b
+    mrs x2, tpidr_el0
+    cmp x0, x2
+    b.eq 1b
+    brk #0
 probe:
     ldr x0, [x0]
     brk #0

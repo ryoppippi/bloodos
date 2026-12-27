@@ -11,6 +11,7 @@ priv struct Context {
     pc: u64
     pstate: u64 = 0
     sp: u64 = 0
+    tpidr: u64 = 0
 }
 
 priv extern service Cpu {

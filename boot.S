@@ -126,9 +126,11 @@ run_task:
     mov x30, x0
     ldr x2, [x30, #248]
     ldp x3, x4, [x30, #256]
+    ldr x5, [x30, #272]
     msr elr_el1, x2
     msr spsr_el1, x3
     msr sp_el0, x4
+    msr tpidr_el0, x5
     dsb sy
     msr cntp_tval_el0, x1
     mov x2, #1
@@ -153,8 +155,10 @@ save_context:
     mrs x1, elr_el1
     mrs x2, spsr_el1
     mrs x3, sp_el0
+    mrs x4, tpidr_el0
     stp x0, x1, [x30, #240]
     stp x2, x3, [x30, #256]
+    str x4, [x30, #272]
     kernel_regs ldp
     ldr x0, [sp, #112]
     add sp, sp, #128

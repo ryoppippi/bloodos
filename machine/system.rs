@@ -199,6 +199,8 @@ impl Machine {
                 c.esr = 0x3c << 26 | 1 << 25 | ((i >> 5) & 65535) as u64;
                 return Ok(c.vector(c.pc, false));
             }
+            _ if i & !31 == 0xd53b_d040 => c.set(d, c.tpidr_el0),
+            _ if i & !31 == 0xd51b_d040 => c.tpidr_el0 = v,
             _ if i & !31 == 0xd53b_4200 => c.set(d, c.pstate & NZCV),
             _ if i & !31 == 0xd51b_4200 => c.pstate = c.pstate & !NZCV | v & NZCV,
             _ if i & !31 == 0xd53b_e000 && (!c.user() || c.cntkctl & 3 != 0) => c.set(d, FREQ),
@@ -266,8 +268,8 @@ impl Machine {
                 0xd518_a200 => c.mair = v,
                 0xd538_c000 => c.set(d, c.vbar),
                 0xd518_c000 => c.vbar = v & !2047,
-                0xd538_d080 => c.set(d, c.tpidr),
-                0xd518_d080 => c.tpidr = v,
+                0xd538_d080 => c.set(d, c.tpidr_el1),
+                0xd518_d080 => c.tpidr_el1 = v,
                 0xd538_e100 => c.set(d, c.cntkctl),
                 0xd518_e100 => c.cntkctl = v,
                 0xd53b_4220 => c.set(d, c.pstate & DAIF),
