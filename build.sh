@@ -19,6 +19,11 @@ compile_image() {
 }
 
 mkdir -p build
+compile_image user kernel.user.start
+clang --target=aarch64-none-elf -c user.S -o build/entry.o
+ld.lld --gc-sections -T user.ld build/entry.o build/user.o -o build/user.elf
+llvm-objcopy -O binary build/user.elf build/user.bin
+
 compile_image kernel kernel.start
 clang --target=aarch64-none-elf -c boot.S -o build/boot.o
 ld.lld --gc-sections -T kernel.ld build/boot.o build/kernel.o -o build/kernel.elf

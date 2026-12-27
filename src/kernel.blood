@@ -17,7 +17,7 @@ priv extern service Cpu {
     fn task_entry() -> u64 = "task_entry"
     fn timer_hz() -> u64 = "timer_hz"
     fn stop_timer() = "timer_stop"
-    fn run_task(mut context: Context, ticks: u64) = "run_task"
+    fn run_task(mut context: Context, ticks: u64) -> u64 = "run_task"
 }
 
 priv const UART: u64 = 0x09000000
@@ -41,16 +41,47 @@ priv fn enable_timer_irq() needs { Mmio } {
     Mmio.write(GICC, 1)
 }
 
+@derive(Copy)
+priv enum Event { Timer, Call, Fault }
+
+priv fn resume(mut context: Context, ticks: u64) -> Event needs { Cpu, Mmio } {
+    let reason = Cpu.run_task(mut context, ticks)
+    if reason == 0x100000000 {
+        let ack = Mmio.read(GICC + 0x0c)
+        Cpu.stop_timer()
+        if (ack & 0x3ff) != TIMER_IRQ { return .Fault }
+        Mmio.write(GICC + 0x10, ack)
+        return .Timer
+    }
+    Cpu.stop_timer()
+    if (reason >> 26) == 0x15 { .Call } else { .Fault }
+}
+
 priv fn run_slice(mut context: Context, ticks: u64) -> bool needs { Cpu, Mmio } {
     let previous = context.x[1]
-    Cpu.run_task(mut context, ticks)
-    let ack = Mmio.read(GICC + 0x0c)
-    Cpu.stop_timer()
-    if (ack & 0x3ff) != TIMER_IRQ { return false }
-    Mmio.write(GICC + 0x10, ack)
+    if !(resume(mut context, ticks) is .Timer) { return false }
     if context.x[1] <= previous { return false }
     put(context.x[0].to_u8())
     true
+}
+
+priv fn run_program(ticks: u64) -> bool needs { Cpu, Mmio } {
+    let task = Context { pc: 0x40200000, sp: 0x40400000 }
+    while true {
+        match resume(mut task, ticks) {
+            .Timer => continue
+            .Fault => return false
+            .Call => {
+                let op = task.x[0]
+                if op == kernel.abi.EXIT { return task.x[1] == 0 }
+                if op == kernel.abi.WRITE && task.x[1] < 256 {
+                    put(task.x[1].to_u8())
+                } else if op != kernel.abi.YIELD { return false }
+                task.x[0] = 0
+            }
+        }
+    }
+    false
 }
 
 @c_fn("kernel_main", signal_safe: true)
@@ -69,5 +100,10 @@ pub fn start() needs { Cpu, Mmio } {
             return
         }
     }
-    write("\nPASS\n")
+    put('\n')
+    if !run_program(ticks) {
+        write("FAIL\n")
+        return
+    }
+    write("PASS\n")
 }

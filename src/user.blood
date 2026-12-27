@@ -1,0 +1,18 @@
+namespace kernel.user
+
+priv extern service Syscall {
+    fn call(op: u64, arg: u64, extra: u64) -> u64 = "user_call"
+}
+
+priv fn write(message: [u8]) needs { Syscall } {
+    for byte in message {
+        let _ = Syscall.call(kernel.abi.WRITE, byte.to_u64(), 0)
+    }
+}
+
+@c_fn("user_main", signal_safe: true)
+pub fn start() needs { Syscall } {
+    write("Hello from EL0!\n")
+    let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
+    let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
+}

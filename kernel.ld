@@ -11,4 +11,7 @@ SECTIONS {
         . += 0x10000;
         stack_top = .;
     }
+    ASSERT(stack_top < 0x40200000, "Kernel overlaps user image")
+    .user 0x40200000 : { KEEP(*(.user)) }
+    ASSERT(SIZEOF(.user) <= 0x100000, "User image too large")
 }

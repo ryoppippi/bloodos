@@ -70,7 +70,7 @@ count:
 
 .global run_task
 run_task:
-    sub sp, sp, #112
+    sub sp, sp, #128
     str x0, [sp]
     kernel_regs stp
     mov x30, x0
@@ -88,8 +88,15 @@ run_task:
     ldr x30, [x30, #240]
     eret
 
+from_user_sync:
+    str x30, [sp, #8]
+    mrs x30, esr_el1
+    b save_context
 from_user_irq:
     str x30, [sp, #8]
+    mov x30, #0x100000000
+save_context:
+    str x30, [sp, #112]
     ldr x30, [sp]
     user_regs stp
     ldr x0, [sp, #8]
@@ -99,15 +106,18 @@ from_user_irq:
     stp x0, x1, [x30, #240]
     stp x2, x3, [x30, #256]
     kernel_regs ldp
-    add sp, sp, #112
+    ldr x0, [sp, #112]
+    add sp, sp, #128
     ret
 
 .balign 2048
 vectors:
-    .rept 9
+    .rept 8
     b power_off
     .balign 128
     .endr
+    b from_user_sync
+    .balign 128
     b from_user_irq
     .balign 128
     .rept 6
@@ -123,3 +133,6 @@ memset:
     subs x2, x2, #1
     b.ne 1b
 2:  ret
+
+.section .user, "a"
+.incbin "build/user.bin"
