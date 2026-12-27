@@ -1,0 +1,201 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv enum StageState { Ready, Blocked, Closed, Invalid }
+
+@derive(Copy, Eq, Hash)
+priv struct JobView {
+    writer: StageState = .Ready
+    reader: StageState = .Ready
+    queued: u64 = 0
+    status: u64 = 0
+}
+
+@derive(Copy)
+priv enum JobAction { Write, Read, EndWriter, EndReader, FaultWriter, FaultReader, Idle }
+
+@derive(Copy)
+priv struct TwoStages {}
+
+impl verify.Model<JobView, JobAction> for TwoStages {
+    fn init(_m: Self, mut out: Vec<JobView>) { out.push(JobView {}) }
+
+    fn actions(_m: Self, s: JobView, mut out: Vec<JobAction>) {
+        if s.writer is .Ready {
+            out.push(.Write)
+            out.push(.EndWriter)
+            if !(s.reader is .Closed) { out.push(.FaultWriter) }
+        }
+        if s.reader is .Ready {
+            out.push(.Read)
+            out.push(.EndReader)
+            if !(s.writer is .Closed) { out.push(.FaultReader) }
+        }
+        if s.writer is .Closed && s.reader is .Closed { out.push(.Idle) }
+    }
+
+    fn step(_m: Self, s: JobView, a: JobAction) -> Option<JobView> {
+        let next = s
+        match a {
+            .Write => {
+                if s.reader is .Closed { next.writer = .Closed }
+                else if s.reader is .Blocked { next.reader = .Ready }
+                else if s.queued == 64 { next.writer = .Blocked }
+                else { next.queued += 1 }
+            }
+            .Read => {
+                if s.writer is .Blocked { next.writer = .Ready }
+                else if s.queued != 0 { next.queued -= 1 }
+                else if s.writer is .Closed { next.reader = .Closed }
+                else { next.reader = .Blocked }
+            }
+            .EndWriter => {
+                next.writer = .Closed
+                if s.reader is .Blocked { next.reader = .Ready }
+            }
+            .EndReader => {
+                next.reader = .Closed
+                if s.writer is .Blocked { next.writer = .Ready }
+            }
+            .FaultWriter | .FaultReader => {
+                next.writer = .Closed
+                next.reader = .Closed
+                next.status = kernel.abi.FAULTED
+            }
+            .Idle => {}
+        }
+        if next.writer is .Closed && next.reader is .Closed { next.queued = 0 }
+        .Some(next)
+    }
+}
+
+impl verify.Named<JobAction> for TwoStages {
+    fn action_name(_m: Self, a: JobAction) -> str {
+        match a {
+            .Write => "write"
+            .Read => "read"
+            .EndWriter => "writer exits"
+            .EndReader => "reader exits"
+            .FaultWriter => "writer faults"
+            .FaultReader => "reader faults"
+            .Idle => "idle"
+        }
+    }
+}
+
+@derive(Copy)
+priv enum Shutdown { OneClosed, BothClosed }
+
+impl verify.Temporal<JobView, JobAction, Shutdown, u64> for TwoStages {
+    fn holds(_m: Self, pred: Shutdown, s: JobView) -> bool {
+        match pred {
+            .OneClosed => (s.writer is .Closed) != (s.reader is .Closed)
+            .BothClosed => s.writer is .Closed && s.reader is .Closed
+        }
+    }
+
+    fn properties(_m: Self, mut props: Vec<verify.Property<Shutdown>>, mut _fair: Vec<verify.Fairness<u64>>) {
+        props.push(.LeadsTo { trigger: .OneClosed, response: .BothClosed })
+    }
+}
+
+priv struct RunningJob {
+    state: System = System {}
+    session: Session = Session { boot: Boot {} }
+    lose_wake: bool = false
+}
+
+priv fn stage_state(task: Task, slot: u64, index: u64) -> StageState {
+    if slot == 0 && task.pid == 0 { return .Closed }
+    if slot != index + 2 || task.pid != slot + 1 || task.stage != index + 1 { return .Invalid }
+    if task.wait is .Ready { return .Ready }
+    if index == 0 && task.wait is .PipeWrite(byte) && byte == 42 { return .Blocked }
+    if index == 1 && task.wait is .PipeRead { return .Blocked }
+    .Invalid
+}
+
+impl verify.Sut<JobView, JobAction> for RunningJob {
+    fn reset(mut j: Self) {
+        j.state = System {}
+        j.session = Session { boot: Boot {} }
+        let _ = claim(mut j.state, kernel.abi.SHELL)
+        let _ = claim(mut j.state, kernel.abi.ECHO)
+        let kinds = kernel.abi.COPY | (kernel.abi.COPY << 8)
+        if !claim_stages(mut j.state, mut j.session.job, kinds, 0) { j.session.status = kernel.abi.NO_SPACE }
+    }
+
+    fn apply(mut j: Self, a: JobAction) fails { verify.Refused } {
+        let reading = j.state.tasks[3].wait is .PipeRead
+        let writing = j.state.tasks[2].wait is .PipeWrite(_)
+        let slot = match a {
+            .Write | .EndWriter | .FaultWriter => 2u64
+            .Read | .EndReader | .FaultReader => 3u64
+            .Idle => return
+        }
+        // A cooperative stage exits on EOF or a broken pipe in the same model step.
+        match a {
+            .Write => {
+                let result = stage_io(mut j.state, mut j.session, slot, kernel.abi.WRITE, 42)
+                j.state.tasks[slot].context.x[0] = result
+                if j.session.job.slots[1] != 0 {
+                    if result != 1 || (reading && j.state.tasks[3].context.x[0] != 42) { fail verify.Refused {} }
+                    return
+                }
+                if result != 0 || !(j.state.tasks[slot].wait is .Ready) { fail verify.Refused {} }
+            }
+            .Read => {
+                let empty = j.session.job.pipes[0].size == 0
+                let result = stage_io(mut j.state, mut j.session, slot, kernel.abi.READ, 0)
+                j.state.tasks[slot].context.x[0] = result
+                if !empty || j.session.job.slots[0] != 0 {
+                    if !empty && result != 42 { fail verify.Refused {} }
+                    if writing && j.state.tasks[2].context.x[0] != 1 { fail verify.Refused {} }
+                    return
+                }
+                if result != kernel.abi.EOF || !(j.state.tasks[slot].wait is .Ready) { fail verify.Refused {} }
+            }
+            _ => {}
+        }
+        let status = if a is .FaultWriter || a is .FaultReader { kernel.abi.FAULTED } else { 0u64 }
+        if !finish(mut j.state, mut j.session.job, slot, status) { fail verify.Refused {} }
+        if status == 0 && reading {
+            if j.lose_wake { j.state.tasks[3].wait = .PipeRead }
+            if j.state.tasks[3].context.x[0] != kernel.abi.EOF { fail verify.Refused {} }
+        }
+        if status == 0 && writing && j.state.tasks[2].context.x[0] != 0 { fail verify.Refused {} }
+    }
+
+    fn observe(j: Self) -> JobView {
+        let writer = stage_state(j.state.tasks[2], j.session.job.slots[0], 0)
+        let reader = stage_state(j.state.tasks[3], j.session.job.slots[1], 1)
+        let done = writer is .Closed && reader is .Closed
+        let pages = (1u64 << SPACE_PAGES) - 1
+        let expected = pages | (pages << SPACE_PAGES)
+        if !(writer is .Closed) { expected |= pages << (2 * SPACE_PAGES) }
+        if !(reader is .Closed) { expected |= pages << (3 * SPACE_PAGES) }
+        if j.state.tasks[0].pid != 1 || j.state.tasks[1].pid != 2 || j.session.status != 0 ||
+            j.state.frames.used != expected || j.session.job.count != 2 ||
+            (done && !(j.state.tasks[0].wait is .Ready)) || (!done && !(j.state.tasks[0].wait is .Pipeline)) {
+            return JobView { writer: .Invalid }
+        }
+        JobView {
+            writer
+            reader
+            queued: if done { 0 } else { j.session.job.pipes[0].size }
+            status: if done { j.state.tasks[0].context.x[0] } else { 0 }
+        }
+    }
+}
+
+@tag("verify")
+test "cooperative job stages wake and release their frames after peer shutdown" {
+    let spec = verify.spec<TwoStages, JobView, JobAction>(TwoStages {})
+    let graph = spec.explore(.{ max_states: .Some(210) })
+    assert graph.is_exhausted() && graph.states_len() == 199 && graph.generated_edges() == 658
+    spec.liveness(graph, .{})
+    let job = RunningJob {}
+    spec.conform(graph, mut job, .{})
+    job.lose_wake = true
+    let proof = spec.try_conform(graph, mut job, .{})
+    verify.breaks("miss EOF wake", proof, .{ kind: .Some(.ConformDrift) }).assert_caught()
+}

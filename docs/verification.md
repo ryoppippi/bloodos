@@ -29,6 +29,12 @@ passing a random sample cannot satisfy this check.
 | [ELF](../src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
 | [RAM files](../src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
 | [Pipe](../src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
+| [Pipe shutdown](../src/jobs_model_tests.blood) | 199 | Explore 658 choices of read, write, exit and fault across two stages. Check blocking, wake-ups, frame ownership and the waiting shell. |
+
+After one pipe endpoint closes, a cooperative peer must eventually close as
+well. The peer can drain the pipe or exit, and finishes on EOF or a broken
+pipe. This model uses a fixed byte and omits output quotas and timer events.
+Dropping the EOF wake-up must fail the conformance check.
 
 The task table, mailbox and file tests use `conform`. They replay one path
 to each abstract state and compare the implementation's outgoing transitions.
