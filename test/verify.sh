@@ -9,7 +9,7 @@ for engine in vm native; do
     report=$work/$engine.json
     if ! blood test --engine "$engine" --tag verify --json >"$report" ||
         ! jq -e --arg engine "$engine" '
-            .ok and .picked == 10 and .executed == .picked and .passed == .picked and
+            .ok and .picked == 11 and .executed == .picked and .passed == .picked and
             .skipped == 0 and .refused == 0 and .cached == 0 and
             ([.choices[].name] | unique | length) == .picked and
             all(.choices[].observation; .engine == $engine and .stop == "Complete" and

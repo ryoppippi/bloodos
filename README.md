@@ -20,7 +20,7 @@ From a checkout on an Apple silicon Mac with Nix flakes enabled, choose a comman
 | `nix run . -- shell --wasm` | Use the WebAssembly CPU in this terminal |
 | `nix run .#web` | Open the self-contained HTML console in the default browser |
 | `nix run . -- lab` | Print a local URL for editing and compiling Blood apps |
-| `nix run .#verify` | Check ten finite models and eight compiler rejections with Blood |
+| `nix run .#verify` | Check eleven finite models and eight compiler rejections with Blood |
 | `nix build .#release` | Build `result/bloodos.html`, `result/bloodos.zip` and `result/SHA256SUMS` |
 
 **No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, four apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.

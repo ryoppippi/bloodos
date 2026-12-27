@@ -112,6 +112,20 @@ test('a live export and a clean shutdown save the same restorable RAM directory'
   assert.doesNotMatch(session(bootRecord(), 'snapshot\rhalt\r').toString(), /\x1e/)
 })
 
+test('blank boot memory is distinct from a damaged header', () => {
+  const missing = Buffer.alloc(32)
+  assert.match(session(missing, 'halt\r').toString(), /blood> halt/)
+  for (const offset of [4, 20, 31]) {
+    const stray = Buffer.from(missing)
+    stray[offset] = 1
+    const invalid = session(stray, 'halt\r', /Invalid boot record\.\nFAIL\n$/)
+    assert.doesNotMatch(invalid.toString(), /blood> /)
+  }
+  const padded = bootRecord({ allow: [] })
+  padded[24] = 1
+  session(padded, 'halt\r', /Invalid boot record\.\nFAIL\n$/)
+})
+
 test('numbered live snapshots preserve pending text and never replace a manual save', () => {
   const input = Buffer.concat([
     Buffer.from('write a one\rsnapshot\rwrite a tw'),

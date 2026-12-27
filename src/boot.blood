@@ -20,8 +20,14 @@ priv struct Boot {
 
 priv fn decode_boot(header: [u8]) -> Option<Boot> {
     if header.len() != 32 { return .None }
-    if little(header, 0, 4) == 0 { return .Some(Boot {}) }
-    if little(header, 0, 4) != 0x31534f42 { return .None }
+    let magic = little(header, 0, 4)
+    if magic == 0 {
+        for byte in header[4..] {
+            if byte != 0 { return .None }
+        }
+        return .Some(Boot {})
+    }
+    if magic != 0x31534f42 || little(header, 24, 8) != 0 { return .None }
     let flags = little(header, 4, 4)
     let mask = little(header, 20, 4)
     if flags > 31 || mask > 15 || ((flags & 8) == 0 && mask != 0) { return .None }

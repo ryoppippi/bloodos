@@ -1,0 +1,96 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct BootPolicy { flags: u64, mask: u64 }
+
+@derive(Copy, Eq, Hash)
+priv enum BootCase { Choose, Absent, Stray(u64), Flip(u64), Policy(BootPolicy) }
+
+@derive(Copy)
+priv struct BootModel { ignore_partial: bool = false }
+
+priv fn flip_bit(mut header: [u8], bit: u64) {
+    header[bit / 8] ^= (1u64 << (bit % 8)).to_u8()
+}
+
+priv fn check_header(c: BootCase, ignore_partial: bool) -> bool {
+    let header: [u8; 32] = [0; 32]
+    let expected = Boot {}
+    let valid = true
+    match c {
+        .Choose => return true
+        .Absent => {}
+        .Stray(bit) => {
+            flip_bit(mut header, bit)
+            valid = false
+        }
+        .Policy(p) => {
+            field(mut header, 0, 0x31534f42, 4)
+            field(mut header, 4, p.flags, 4)
+            field(mut header, 20, p.mask, 4)
+            let explicit = p.flags / 8 % 2 == 1
+            valid = p.flags < 32 && p.mask < 16 && (explicit || p.mask == 0)
+            expected.flags = p.flags
+            if explicit { expected.grants = p.mask }
+        }
+        .Flip(bit) => {
+            field(mut header, 0, 0x31534f42, 4)
+            field(mut header, 4, 8, 4)
+            flip_bit(mut header, bit)
+            expected.flags = 8
+            expected.grants = 0
+            let value = 1u64 << (bit % 32)
+            if bit >= 32 && bit <= 36 {
+                expected.flags = 8 ^ value
+                if expected.flags == 0 { expected.grants = 15 }
+            } else if bit >= 64 && bit <= 81 { expected.elf_size = value }
+            else if bit >= 96 && bit <= 108 { expected.input_size = value }
+            else if bit >= 128 && bit <= 141 { expected.files_size = value }
+            else if bit >= 160 && bit <= 163 { expected.grants = value }
+            else { valid = false }
+        }
+    }
+    let actual: Option<Boot> = if ignore_partial && little(header, 0, 4) == 0 { .Some(Boot {}) } else { decode_boot(header) }
+    let .Some(b) = actual else { return !valid }
+    valid && b.flags == expected.flags && b.grants == expected.grants &&
+        b.elf_size == expected.elf_size && b.input_size == expected.input_size &&
+        b.files_size == expected.files_size
+}
+
+impl verify.Model<BootCase, BootCase> for BootModel {
+    fn init(_m: Self, mut out: Vec<BootCase>) { out.push(.Choose) }
+
+    fn actions(_m: Self, c: BootCase, mut out: Vec<BootCase>) {
+        if !(c is .Choose) { return }
+        out.push(.Absent)
+        for bit in 0..256u64 {
+            out.push(.Stray(bit))
+            out.push(.Flip(bit))
+        }
+        for flags in 0..33u64 {
+            for mask in 0..17u64 { out.push(.Policy(BootPolicy { flags, mask })) }
+        }
+    }
+
+    fn step(_m: Self, _c: BootCase, choice: BootCase) -> Option<BootCase> { .Some(choice) }
+
+    fn check(m: Self, c: BootCase, mut broken: Vec<verify.FailureId>) {
+        if !check_header(c, m.ignore_partial) {
+            broken.push(verify.FailureId.invariant("record", .Custom("unexpected boot policy or extent")))
+        }
+    }
+}
+
+@tag("verify")
+test "only a blank header means no boot record" {
+    let spec = verify.spec<BootModel, BootCase, BootCase>(BootModel {})
+    let result = spec.try_explore(.{})
+    result.verdict.assert_proved()
+    assert result.space.is_exhausted()
+    assert result.space.states_len() == 1075
+    assert result.space.generated_edges() == 1074
+
+    let mutant = verify.spec<BootModel, BootCase, BootCase>(BootModel { ignore_partial: true })
+    let bad = mutant.try_explore(.{})
+    verify.breaks("accept a partial record", bad.verdict, .{ op: .Some("record") }).assert_caught()
+}

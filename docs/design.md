@@ -49,7 +49,7 @@ Each process owns three translation pages and four stack frames, all scrubbed be
 
 ## Boot record and ELF loader
 
-[The host](../web/boot.mjs) supplies a flat byte array through QEMU's raw loader or a copy into Wasm memory. An absent record gives an empty shell. Integer fields are little-endian.
+[The host](../web/boot.mjs) supplies a flat byte array through QEMU's raw loader or a copy into Wasm memory. Only a completely zeroed 32-byte header denotes an absent record and starts an empty shell. Integer fields are little-endian.
 
 | Byte offset | Meaning |
 | --- | --- |
@@ -57,6 +57,7 @@ Each process owns three translation pages and four stack frames, all scrubbed be
 | 4 | 32-bit flags. Bits 0–4 select batch, save on halt, live snapshot, explicit service mask and required app |
 | 8, 12, 16 | 32-bit lengths of ELF, standard input and snapshot |
 | 20 | 32-bit mask. Bits 0–3 grant Input, Output, Clock and Schedule |
+| 24 | Eight reserved bytes, all zero |
 | 32 | Standard input, up to 4,096 bytes |
 | 8,192 | Optional [BFS1 snapshot](snapshots.md), up to 8,192 bytes |
 | 16,384 | Optional ELF, up to 128 KiB |

@@ -4,7 +4,7 @@
 nix run .#verify
 ```
 
-The [runner](../test/verify.sh) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all ten tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Once the toolchain and package are cached, this needs no guest or external prover.
+The [runner](../test/verify.sh) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Once the toolchain and package are cached, this needs no guest or external prover.
 
 To run a single proof in the development shell, use `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. To run the full set of models use `blood test --engine vm --tag verify`.
 
@@ -25,10 +25,13 @@ passing a random sample cannot satisfy this check.
 | [Page pool](../src/pages_model_tests.blood) | 65 | One fragmented layout per occupancy, 19 requests per layout. Compare allocations with a linear scan. Release one while keeping another live where space permits. |
 | [ELF](../src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
 | [Mappings](../src/mapping_model_tests.blood) | 2,041 | Use every contiguous extent in the 16-page window, three permission sets and five file lengths. Check table indices, descriptor bits and copy sizes in the actual page plan. |
+| [Boot record](../src/boot_model_tests.blood) | 1,075 | Check a blank header, every single-bit change to a blank or explicit zero-grant header, and each flag value 0–32 paired with each mask 0–16. Compare acceptance and decoded fields. |
 | [App grants](../src/grants_model_tests.blood) | 465 | Decode all 16 explicit masks and classify 29 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
 | [RAM files](../src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
 | [Pipe](../src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
 | [Pipe shutdown](../src/jobs_model_tests.blood) | 199 | Explore 658 choices of read, write, exit and fault across two stages. Check blocking, wake-ups, frame ownership and the waiting shell. |
+
+A boot record comes from the trusted launcher. A bit change can produce another valid record, including a legacy record with all services. The model checks how Blood decodes the resulting bytes. It cannot authenticate the sender or determine the original intent.
 
 After one pipe endpoint closes, a cooperative peer must eventually close as
 well. The peer can drain the pipe or exit, and finishes on EOF or a broken
@@ -44,7 +47,7 @@ uses `liveness` to check for starvation across cycles, assuming dispatches
 continue. The models do not establish fairness under arbitrary workloads.
 
 Several tests also demand a specific failure through `verify.breaks`.
-Reading the newest byte first, making writable data executable, emptying
+Ignoring a partial boot record, reading the newest byte first, making writable data executable, emptying
 the entire pool on release, deleting a file on overflow, granting Input
 without authorisation and copying one byte into a zero tail must all be caught.
 
@@ -69,7 +72,7 @@ The [differential tests](../test/apps.mjs) feed the same image, boot record
 and input to QEMU and a fresh instance of the Wasm CPU. They compare
 the serial output and assert the expected behaviour. The
 [page fixture](../test/pages.S) dirties 8,193 bytes across three pages,
-then checks every byte after a second launch. Other entry paths attempt a
+then checks every byte after a second launch. It also verifies a fresh thread pointer and its preservation across a yield. The timer check compares two different thread pointers across pre-emption. Other entry paths attempt a
 write to code, instruction fetches from data and stack, reads from the
 boot record, built-in image and stack guard, two counter reads and WFI.
 Each must fault while free-page reporting and IPC remain available. The
