@@ -122,6 +122,10 @@ h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-t
 .plot .shade { color: #ed535b; }
 .plot .solid { color: #ffb5ac; }
 .prompt { color: var(--red-bright); font-weight: 700; }
+.nested .prompt { color: var(--amber); }
+.line.fork { color: var(--green); }
+.line.red { color: #ff7780; font-weight: 700; }
+.line.blue { color: #85bdff; font-weight: 700; }
 .cursor { box-shadow: inset 0 0 0 1px var(--red); }
 .term:focus-within .cursor { background: var(--red); color: #fff; animation: blink 1.1s steps(1) infinite; }
 @keyframes blink { 50% { background: transparent; color: inherit; } }
@@ -186,9 +190,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   .hint { display: none; }
 }
 
-@media (min-width: 761px) and (max-height: 850px) { .keys .more { display: none; } }
+@media (min-width: 761px) and (max-height: 925px) { .keys .more { display: none; } }
 
-@media (min-width: 761px) and (max-height: 799px) {
+@media (min-width: 761px) and (max-height: 870px) {
   .chips { grid-template-columns: 1fr 1fr; }
   .chips button { justify-content: start; }
   .chips button small { display: none; }
@@ -221,7 +225,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   .keys { background: none; border: 0; overflow: visible; }
   .chips { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .chips button { justify-content: center; padding: 0; background: var(--panel); }
-  .chips button b::before, .chips button small, .chips [data-command="mem"], .chips [data-command="uptime"] { display: none; }
+  .chips button b::before, .chips button small, .chips [data-command="mem"], .chips [data-command="uptime"],
+  .chips [data-command="help"], .chips [data-command="run"] { display: none; }
   #log { font-size: 12.5px; }
   .scroll { padding: 10px; }
   .bar { padding-left: 10px; }
@@ -271,7 +276,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       <h1>Blood<span>OS</span></h1>
       <span class="tagline">a tiny ARM64 operating system</span>
     </div>
-    <button id="demo" type="button" class="primary" title="Run the attached app, a pipeline and the isolation check"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 0h2v1h2v1h2v1h2v1h1v2H9v1H7v1H5v1H3v1H1z"/></svg>Demo</button>
+    <button id="fork-demo" type="button" class="primary" data-command="twins" title="Fork a running OS before it finishes typing"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 0h4v4H4v1h4V4H7V0h4v4h-1v3H7v1h1v4H4V8h1V7H2V4H1z"/></svg>Twins</button>
     <button id="proof-open" type="button" aria-haspopup="dialog" title="Replay a checked file error on two disposable kernels">Proof</button>
     <button id="lab-open" type="button" aria-haspopup="dialog">Lab</button>
     <div class="state" id="state" data-state="booting" role="status"><i aria-hidden="true"></i><span id="state-text">Booting</span></div>
@@ -337,6 +342,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   <nav class="keys card" aria-labelledby="keys-title">
     <h2 id="keys-title">Run a command</h2>
     <div class="chips">
+      <button id="demo" type="button" title="Run the attached app, a pipeline and the isolation check"><b>Demo</b><small>app + isolation</small></button>
+      <button id="detach-board" type="button" aria-label="Detach board with Ctrl+Z" title="Return to the outer shell without stopping the board"><b>^Z</b><small>detach board</small></button>
       <button type="button" data-command="app"><b>app</b><small>run ELF</small></button>
       <button type="button" data-command="help"><b>help</b><small>commands</small></button>
       <button type="button" data-command="run"><b>run</b><small>start primes</small></button>
@@ -746,8 +753,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   function appendText(parent, text, from, to) {
     var part = text.slice(from, to);
     if (!part) return;
-    if (text.lastIndexOf(PROMPT, 0) === 0 && from < PROMPT.length - 1) {
-      var split = PROMPT.length - 1 - from;
+    var start = text.startsWith('| ') ? 2 : 0;
+    if (text.startsWith(PROMPT, start) && from < start + PROMPT.length - 1) {
+      var split = start + PROMPT.length - 1 - from;
       var prompt = document.createElement('span');
       prompt.className = 'prompt';
       prompt.textContent = part.slice(0, split);
@@ -765,6 +773,10 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     var fragment = document.createDocumentFragment();
     var plot = line !== current() && /^\|[ .:=+*oO%#@-]{20,60}\|$/.test(line.text);
     line.element.classList.toggle('plot', plot);
+    line.element.classList.toggle('nested', line.text.startsWith('| '));
+    line.element.classList.toggle('fork', line.text.startsWith('Forked board '));
+    line.element.classList.toggle('red', line.text === '| RED');
+    line.element.classList.toggle('blue', line.text === '| BLUE');
     if (plot) {
       for (var strip of line.text.match(/@+|[+*oO%#]+|[^@+*oO%#]+/g)) {
         var span = document.createElement('span');
@@ -832,7 +844,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     $('pause-icon').setAttribute('d', paused ? 'M2 1h2v1h2v1h2v1h2v1h1v2h-1v1H8v1H6v1H4v1H2z' : 'M2 1h3v10H2zM7 1h3v10H7z');
     commandButtons.forEach(function (button) { button.disabled = stopped(); });
     $('keyboard').disabled = stopped();
-    $('demo').disabled = stopped() || paused;
+    $('fork-demo').disabled = $('demo').disabled = stopped() || paused;
+    $('detach-board').disabled = stopped();
     $('save-files').disabled = stopped() || paused || lab.busy();
     kbd.readOnly = stopped();
 
@@ -1250,6 +1263,10 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     });
   });
 
+  $('detach-board').addEventListener('click', function () {
+    if (send([26])) resetKeyboard();
+    if (finePointer.matches) focusKeyboard();
+  });
   $('demo').addEventListener('click', function () {
     command(demoCommands());
     if (finePointer.matches) focusKeyboard();
@@ -1305,6 +1322,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   fit();
   requestRender();
   boot();
+  if (location.hash === '#twins' && worker) command('twins');
   if (finePointer.matches) focusKeyboard();
 })();
 </script>

@@ -9,18 +9,20 @@ async function run() {
     const context = await browser.newContext({ offline: true, viewport: { width: 1280, height: 800 } })
     const errors = []
     const url = pathToFileURL(process.argv[2] || 'build/bloodos.html').href
-    async function boot(profile) {
+    async function boot(profile, hash = '') {
       const page = await profile.newPage()
       page.on('pageerror', error => errors.push(error.message))
       page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
       page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()) })
-      await page.goto(url)
-      await page.locator('#state[data-state=idle]').waitFor()
+      await page.goto(url + hash)
+      await page.locator('#state[data-state=idle]').waitFor({ timeout: 60000 })
       page.setDefaultTimeout(5000)
       return page
     }
     const page = await boot(context)
 
+    const ids = await page.locator('[id]').evaluateAll(elements => elements.map(element => element.id))
+    assert.equal(new Set(ids).size, ids.length, 'Lab and terminal controls must each have a unique ID')
     const log = page.locator('#log')
     const state = name => page.locator(`#state[data-state="${name}"]`).waitFor()
     const output = text => log.getByText(text, { exact: true }).last().waitFor()
@@ -209,6 +211,34 @@ async function run() {
     assert.equal(await showcase.locator('#log .plot').count(), 19)
     await showcase.screenshot({ path: 'build/demo.png' })
     await showcase.close()
+    const twins = await boot(await browser.newContext({ offline: true, viewport: { width: 1100, height: 894 } }), '#twins')
+    const transcriptOf = text => twins.locator('#log').getByText(text, { exact: true })
+    const finish = 'Try nest 3 or nest 4, then cat world.'
+    assert.equal(await twins.evaluate(() => document.activeElement.id), 'kbd')
+    await transcriptOf(finish).waitFor({ timeout: 60000 })
+    await twins.locator('#state[data-state=idle]').waitFor()
+    assert.equal(await twins.locator('#log .line').filter({ hasText: '7/9 shared' }).count(), 2)
+    assert.equal(await transcriptOf('| Hello from Blood!').count(), 1)
+    const branches = await twins.locator('#log').innerText()
+    assert.match(branches, /write world *\nForked board 3 as PID 4\./)
+    assert.match(branches, /write world RED[\s\S]+\| RED\n[\s\S]+write world BLUE[\s\S]+\| BLUE\n/)
+    await twins.screenshot({ path: 'build/twins.png' })
+    await twins.keyboard.insertText('nest 3\ncat world\n')
+    await transcriptOf('| RED').nth(1).waitFor()
+    await twins.keyboard.press('Control+z')
+    await transcriptOf('Detached. Resume with nest 3.').waitFor()
+    await twins.keyboard.insertText('kill 3\nnest 4\ncat world\n')
+    await transcriptOf('| BLUE').nth(1).waitFor()
+    await twins.locator('#detach-board').click()
+    await transcriptOf('Detached. Resume with nest 4.').waitFor()
+    await twins.keyboard.insertText('nest 4\nhalt\nmem\n')
+    await transcriptOf('Board powered off.').waitFor()
+    await transcriptOf('50/64 pages free (4 KiB each)').waitFor()
+    await twins.locator('#reboot').click()
+    await twins.locator('#log').getByText('EL0 kernel read denied', { exact: true }).nth(1).waitFor()
+    await twins.locator('#state[data-state=idle]').waitFor()
+    assert.equal(await twins.locator('#log').getByText('blood> twins', { exact: true }).count(), 1)
+    await twins.close()
     await enter('write kept portable')
     await output('Saved in RAM.')
     await page.keyboard.type('echo unfin')
@@ -345,8 +375,21 @@ async function run() {
       assert.ok(await touch.locator('#scroll').evaluate(element => element.clientHeight >= 100))
       assert.ok(await touch.locator('#scroll').evaluate(atBottom))
     }
+    const linked = await boot(await browser.newContext({
+      offline: true, ...engine.phone, viewport: { width: 375, height: 740 },
+    }))
+    await linked.locator('[data-command=twins]').tap()
+    await linked.locator('#log').getByText(finish, { exact: true }).waitFor({ timeout: 60000 })
+    assert.ok(await linked.locator('#scroll').evaluate(atBottom))
+    await linked.screenshot({ path: 'build/phone-twins.png' })
+    await linked.locator('#keyboard').tap()
+    await linked.keyboard.insertText('nest 4\ncat world\n')
+    await linked.locator('#log').getByText('| BLUE', { exact: true }).nth(1).waitFor()
+    await linked.locator('#detach-board').tap()
+    await linked.locator('#log').getByText('Detached. Resume with nest 4.', { exact: true }).waitFor()
+    await linked.close()
     assert.deepEqual(errors, [])
-    console.log('Offline boot, input, IPC, scheduling, memory isolation, RAM, snapshots, ELF import, lab, demo, proof replay, pause, layout and reboot passed')
+    console.log('Offline boot, input, IPC, scheduling, memory isolation, RAM, snapshots, ELF import, lab, demo, twins, proof replay, pause, layout and reboot passed')
   } finally {
     await browser.close()
   }
