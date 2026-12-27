@@ -56,7 +56,24 @@ in
     { system, ... }:
     let
       pkgs = inputs.nixpkgs.legacyPackages.${system}.extend inputs.blood-nix.overlays.default;
-      blood = pkgs.blood.override { inherit sources; };
+      blood = (pkgs.blood.override { inherit sources; }).overrideAttrs (prev: {
+        # A fresh SDK workspace has no cache. Ship the cross-target standard library
+        # proofs with the compiler so builds never share a writable store.
+        postFixup = (prev.postFixup or "") + ''
+          (
+            export HOME="$TMPDIR/home" BLOOD_CACHE_DIR="$TMPDIR/cache"
+            export BLOOD_CPU=generic BLOOD_OFFLINE=1 BLOOD_JOBS=2 BLOOD_THREADS=2
+            mkdir -p "$HOME" "$BLOOD_CACHE_DIR" "$TMPDIR/probe/src"
+            cd "$TMPDIR/probe"
+            echo 'Package { name: "probe", src: "src", caps: [] }' > package.blood
+            printf 'namespace probe\npub fn main() {}\n' > src/main.blood
+            "$out/bin/blood" build probe.main --target linux-arm64 --emit ir -o ir
+            if [ -d "$BLOOD_CACHE_DIR/k2-std" ]; then
+              cp -R "$BLOOD_CACHE_DIR/k2-std" "$out/libexec/blood/std-store/"
+            fi
+          )
+        '';
+      });
       deps = (pkgs.fetchBloodDeps.override { inherit blood; }) {
         pname = "bloodos";
         version = sources.version;
@@ -108,6 +125,7 @@ in
           llvm
           ;
       };
+      packages.blood = blood;
       formatter = pkgs.nixfmt;
     };
 }
