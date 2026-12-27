@@ -183,6 +183,12 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   .hint { display: none; }
 }
 
+@media (min-width: 761px) and (max-height: 775px) {
+  .chips { grid-template-columns: 1fr 1fr; }
+  .chips button { justify-content: start; }
+  .chips button small { display: none; }
+}
+
 @media (max-width: 760px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
@@ -210,7 +216,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   .keys { background: none; border: 0; overflow: visible; }
   .chips { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .chips button { justify-content: center; padding: 0; background: var(--panel); }
-  .chips button b::before, .chips button small { display: none; }
+  .chips button b::before, .chips button small, .chips [data-command="mem"], .chips [data-command="uptime"] { display: none; }
   #log { font-size: 12.5px; }
   .scroll { padding: 10px; }
   .bar { padding-left: 10px; }
@@ -322,12 +328,14 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     <h2 id="keys-title">Run a command</h2>
     <div class="chips">
       <button type="button" data-command="help"><b>help</b><small>commands</small></button>
+      <button type="button" data-command="run"><b>run</b><small>start primes</small></button>
       <button type="button" data-command="ps"><b>ps</b><small>processes</small></button>
       <button type="button" data-command="mem"><b>mem</b><small>memory</small></button>
       <button type="button" data-command="ipc"><b>ipc</b><small>messaging</small></button>
+      <button type="button" data-command="fault"><b>fault</b><small>test isolation</small></button>
       <button type="button" data-command="uptime"><b>uptime</b><small>since boot</small></button>
     </div>
-    <p class="more">Type <b>echo</b>, <b>run</b>, <b>kill</b> or <b>halt</b> in the terminal.</p>
+    <p class="more">Use <b>kill PID</b> to stop a worker. Type <b>halt</b> to power off.</p>
   </nav>
 </div>
 
@@ -591,7 +599,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     line.element.className = label ? 'line host' : 'line';
     if (label) line.text = line.element.textContent = label;
     lines.push(line);
-    log.appendChild(line.element);
     dirty.add(line);
     while (lines.length > SCROLLBACK) {
       var old = lines.shift();
@@ -652,6 +659,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   }
 
   function paint(line) {
+    // Grow the log in the same frame that pins it, so a queued scroll event
+    // cannot mistake pending output for a deliberate scroll away from the prompt.
+    if (!line.element.isConnected) log.appendChild(line.element);
     if (line.host) return;
     var fragment = document.createDocumentFragment();
     if (line === current() && !stopped()) {
@@ -867,6 +877,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       dirty.add(current());
       if (current().text) addLine('reboot');
       else {
+        dirty.delete(current());
         lines.pop().element.remove();
         addLine('reboot');
       }
@@ -1086,6 +1097,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     var height = viewport ? viewport.height : window.innerHeight;
     document.documentElement.style.setProperty('--app-height', height + 'px');
     app.classList.toggle('short', height < 500);
+    if (follow) scroll.scrollTop = scroll.scrollHeight;
     window.scrollTo(0, 0);
   }
   new ResizeObserver(function () { if (follow) scroll.scrollTop = scroll.scrollHeight; }).observe(scroll);

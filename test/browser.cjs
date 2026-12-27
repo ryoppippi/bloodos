@@ -8,11 +8,18 @@ async function run() {
   try {
     const context = await browser.newContext({ offline: true, viewport: { width: 1280, height: 800 } })
     const errors = []
-    const page = await context.newPage()
-    page.setDefaultTimeout(5000)
-    page.on('pageerror', error => errors.push(error.message))
-    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
-    page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()) })
+    const url = pathToFileURL(process.argv[2] || 'build/bloodos.html').href
+    async function boot(profile) {
+      const page = await profile.newPage()
+      page.setDefaultTimeout(5000)
+      page.on('pageerror', error => errors.push(error.message))
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+      page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()) })
+      await page.goto(url)
+      await page.locator('#state[data-state=idle]').waitFor()
+      return page
+    }
+    const page = await boot(context)
 
     const log = page.locator('#log')
     const state = name => page.locator(`#state[data-state="${name}"]`).waitFor()
@@ -21,8 +28,6 @@ async function run() {
       await page.keyboard.type(text)
       await page.keyboard.press('Enter')
     }
-    await page.goto(pathToFileURL(process.argv[2] || 'build/bloodos.html').href)
-    await state('idle')
     await output('EL0 kernel read denied')
     assert.equal(await page.locator('#ticks').textContent(), '6')
     await page.screenshot({ path: 'build/desktop.png' })
@@ -56,7 +61,7 @@ async function run() {
     for (let i = 0; i < 97; i++) await page.keyboard.press('Backspace')
     await page.locator('[data-command=mem]').click()
     await output('50/64 pages free (4 KiB each)')
-    await enter('run')
+    await page.locator('[data-command=run]').click()
     await state('running')
     await output('Started primes, PID 3')
     await page.locator('[data-command=ps]').click()
@@ -67,7 +72,7 @@ async function run() {
     await output('43/64 pages free (4 KiB each)')
     await enter('write note guest-only')
     await output('Saved in RAM.')
-    await enter('fault')
+    await page.locator('[data-command=fault]').click()
     await output('PID 4 stopped. Kernel read denied.')
     await enter('cat note')
     await output('guest-only')
@@ -82,10 +87,18 @@ async function run() {
     await output('Stopped PID 3')
     await page.locator('[data-command=mem]').click()
     await log.getByText('50/64 pages free (4 KiB each)', { exact: true }).nth(1).waitFor()
-    await page.setViewportSize({ width: 375, height: 740 })
     await state('idle')
-    await page.screenshot({ path: 'build/mobile.png' })
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.keyboard.insertText('help\n'.repeat(12) + 'echo finished\n')
+    await output('finished')
+    const scroller = page.locator('#scroll')
+    const atBottom = element => element.scrollHeight - element.scrollTop - element.clientHeight < 8
+    assert.ok(await scroller.evaluate(atBottom), 'A burst of output should leave the cursor visible')
+    await scroller.evaluate(element => { element.scrollTop = 0 })
+    await page.locator('#latest').click()
+    assert.ok(await scroller.evaluate(atBottom))
+    await page.setViewportSize({ width: 375, height: 740 })
+    await page.waitForFunction(() => document.querySelector('#scroll').clientWidth < 375)
+    assert.ok(await scroller.evaluate(atBottom), 'Reflow should keep the cursor visible')
     await enter('halt')
     await state('halted')
     const download = page.waitForEvent('download')
@@ -93,11 +106,32 @@ async function run() {
     assert.match(await readFile(await (await download).path(), 'utf8'), /queued[\s\S]+halt/)
     await page.locator('#reboot').click()
     await state('idle')
-    assert.equal(await log.getByText('EL0 kernel read denied', { exact: true }).count(), 2)
+    await log.getByText('EL0 kernel read denied', { exact: true }).nth(1).waitFor()
     await enter('cat note')
     await output('File not found.')
     await page.locator('#clear').click()
     assert.doesNotMatch(await log.innerText(), /queued/)
+
+    const touch = await boot(await browser.newContext({
+      offline: true, isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 },
+    }))
+    await touch.locator('[data-command=ipc]').tap()
+    await touch.locator('#log').getByText('PID 2 replied with 42', { exact: true }).waitFor()
+    await touch.locator('#keyboard').tap()
+    assert.equal(await touch.evaluate(() => document.activeElement.id), 'kbd')
+    await touch.keyboard.insertText('write hello mobile\ncat hello\n')
+    await touch.locator('#log').getByText('mobile', { exact: true }).waitFor()
+    await touch.screenshot({ path: 'build/mobile.png' })
+    const viewports = [[320, 568], [320, 330], [808, 360]]
+    for (const [i, [width, height]] of viewports.entries()) {
+      await touch.setViewportSize({ width, height })
+      await touch.waitForFunction(h => document.querySelector('.app').clientHeight === h, height)
+      await touch.locator('[data-command=ps]').tap()
+      await touch.locator('#log').getByText('PID NAME STATE SLICES PRIME', { exact: true }).nth(i).waitFor()
+      assert.ok(await touch.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      assert.ok(await touch.locator('#scroll').evaluate(element => element.clientHeight >= 100))
+      assert.ok(await touch.locator('#scroll').evaluate(atBottom))
+    }
     assert.deepEqual(errors, [])
     console.log('Offline boot, input, IPC, scheduling, memory isolation, RAM files, pause, layout and reboot passed')
   } finally {
