@@ -1,3 +1,31 @@
+const ramSize = 32 << 20
+
+export function createCpu(module, tx) {
+  const { exports: core } = new WebAssembly.Instance(module)
+  core.__wasm_call_ctors()
+  const state = core.blood_alloc(core.state_size(), 16) >>> 0
+  const start = core.blood_alloc(ramSize, 16) >>> 0
+  if (!state || !start) throw new Error('Unable to allocate guest memory')
+  const ram = new Uint8Array(core.memory.buffer, start, ramSize)
+  return {
+    ram,
+    boot: entry => core.boot(state, entry),
+    rx: byte => core.rx(state, byte),
+    pc: () => core.pc(state),
+    instruction: () => core.instruction(state),
+    ticks: () => core.ticks(state),
+    el: () => core.el(state),
+    step(budget) {
+      for (;;) {
+        const result = core.step(state, start, ramSize, budget)
+        if (result < 256) return result
+        tx(result & 255)
+        budget = (result >>> 8) - 1
+      }
+    },
+  }
+}
+
 export function createMachine(wasm, elf, tx, record) {
   const header = new DataView(elf.buffer, elf.byteOffset, elf.byteLength)
   const u16 = i => header.getUint16(i, true)
@@ -16,7 +44,6 @@ export function createMachine(wasm, elf, tx, record) {
   if (table < 64 || table + count * 56 > elf.length) throw new Error('Invalid ELF program headers')
 
   const base = 0x40000000
-  const size = 32 << 20
   const segments = []
   for (let i = 0; i < count; i++) {
     const ph = table + i * 56
@@ -25,7 +52,7 @@ export function createMachine(wasm, elf, tx, record) {
     const address = u64(ph + 24)
     const bytes = u64(ph + 32)
     const length = u64(ph + 40)
-    if (address !== u64(ph + 16) || address < base || address + length > base + size ||
+    if (address !== u64(ph + 16) || address < base || address + length > base + ramSize ||
         bytes > length || offset + bytes > elf.length) throw new Error('Invalid ELF load segment')
     if (length === 0) continue
     const end = address + length
@@ -36,9 +63,8 @@ export function createMachine(wasm, elf, tx, record) {
     s.executable && entry >= s.address && entry + 4 <= s.address + s.bytes
   )) throw new Error('Invalid ELF entry point')
 
-  const module = new WebAssembly.Module(wasm)
-  const { exports: cpu } = new WebAssembly.Instance(module, { env: { tx } })
-  const ram = new Uint8Array(cpu.memory.buffer, cpu.ram_ptr(), size)
+  const cpu = createCpu(new WebAssembly.Module(wasm), tx)
+  const { ram } = cpu
   for (const s of segments) {
     ram.set(elf.subarray(s.offset, s.offset + s.bytes), s.address - base)
     ram.fill(0, s.address - base + s.bytes, s.end - base)

@@ -12,7 +12,7 @@ const notices = ['LICENSE', 'web/THIRD_PARTY_NOTICES.txt'].map(file => readFileS
 if (notices.includes('--')) throw new Error('Invalid comment in licence notices')
 embed('<!--__NOTICES__-->', '<!--\n' + notices + '-->')
 
-const loader = readFileSync('web/vm.mjs', 'utf8').replace(/^export function createMachine/, 'function createMachine')
+const loader = readFileSync('web/vm.mjs', 'utf8').replace(/^export function /gm, 'function ')
 if (/<\/script/i.test(loader)) throw new Error('The loader would close its script element')
 embed('/*__BLOODOS_VM__*/', loader)
 const boot = readFileSync('web/boot.mjs', 'utf8').replace(/^export function /gm, 'function ')

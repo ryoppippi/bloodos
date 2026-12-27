@@ -6,12 +6,12 @@
 
 The unit of comparison is the [first pre-emption checkpoint](https://github.com/x-ryoppippi/bloodos/tree/ffab10cd4b0a2b11d79d1da31dfa26195c7cc787). Both versions initialise the distributor and timer interface, switch between two uncooperative EL0 counters three times each, check the interrupt ID and forward progress, print the same bytes, and power off. Both use the same assembly object, register layout, linker script and QEMU configuration.
 
-Only that checkpoint was implemented twice. The later MMU, page allocator, IPC, ELF loader, pipes, commands and RAM files are Blood code. The Rust virtual CPU in [machine](../machine) runs the full Blood guest and is outside the comparison.
+Only that checkpoint was implemented twice. The later MMU, page allocator, IPC, ELF loader, pipes, commands and RAM files are Blood code. The [virtual CPU](../machine) that runs the full guest in WebAssembly is also written in Blood. It is outside this comparison.
 
 Run this from a Git checkout containing the checkpoint.
 
 ```sh
-nix develop --command ./comparison/run.sh
+nix develop .#comparison --command ./comparison/run.sh
 nix run .#verify
 ```
 

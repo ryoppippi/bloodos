@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { createMachine } from '../web/vm.mjs'
+import { createCpu, createMachine } from '../web/vm.mjs'
 
 const wasm = readFileSync('build/machine.wasm')
 const kernel = readFileSync('build/kernel.elf')
@@ -24,10 +24,11 @@ test('the zero-filled guest RAM stays out of the download', () => {
   assert.ok(wasm.byteLength < 1024 * 1024, `Unexpectedly large machine (${wasm.byteLength} bytes)`)
 })
 
-test('the only host capability is UART output', () => {
-  assert.deepEqual(WebAssembly.Module.imports(module), [{ module: 'env', name: 'tx', kind: 'function' }])
-  const { exports: cpu } = new WebAssembly.Instance(module, { env: { tx: assert.fail } })
-  const ram = new Uint8Array(cpu.memory.buffer, cpu.ram_ptr(), 32 << 20)
+test('the CPU imports no host functions and starts with empty RAM', () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const cpu = createCpu(module, assert.fail)
+  const { ram } = cpu
+  assert.equal(ram.length, 32 << 20)
   assert.equal(ram.some(Boolean), false)
   new DataView(ram.buffer, ram.byteOffset).setUint32(0, 0xffffffff, true)
   cpu.boot(0x40000000)
@@ -40,6 +41,26 @@ test('the only host capability is UART output', () => {
   assert.equal(cpu.step(100), 3)
   cpu.boot(0x42000000)
   assert.equal(cpu.step(10), 4)
+})
+
+test('serial output preserves the budget even when the final byte is zero', () => {
+  const bytes = []
+  const cpu = createCpu(module, byte => bytes.push(byte))
+  const memory = new DataView(cpu.ram.buffer, cpu.ram.byteOffset)
+  const pair = [0xd2a12000, 0x52801fe1, 0xb900001f, 0xb9000001, 0x17fffffe]
+  pair.forEach((instruction, index) => memory.setUint32(index * 4, instruction, true))
+  const entry = 0x40000000
+  cpu.boot(entry)
+  assert.equal(cpu.step(3), 0)
+  assert.deepEqual(bytes, [0])
+  assert.equal(cpu.pc(), entry + 12)
+  assert.equal(cpu.step(0), 0)
+  assert.deepEqual(bytes, [0])
+  assert.equal(cpu.step(4), 0)
+  assert.deepEqual(bytes, [0, 255, 0, 255])
+  assert.equal(cpu.pc(), entry + 16)
+  assert.equal(cpu.step(1), 0)
+  assert.equal(cpu.pc(), entry + 8)
 })
 
 test('the loader rejects invalid headers, addresses, overlapping segments and truncated images', () => {
@@ -166,7 +187,7 @@ test('overlong input never performs a partial write and Ctrl-D closes the same c
 test('the freestanding memory routines return their destination and touch only the requested bytes', () => {
   const cpu = createMachine(wasm, readFileSync('build/runtime.elf'), assert.fail)
   const base = 0x40000000
-  const ram = Buffer.from(cpu.memory.buffer, cpu.ram_ptr(), 32 << 20)
+  const ram = Buffer.from(cpu.ram.buffer, cpu.ram.byteOffset, cpu.ram.length)
   const args = ram.subarray(0x1000, 0x1028)
   const source = ram.subarray(0x2000, 0x2000 + 4112)
   const target = ram.subarray(0x4000 - 16, 0x4000 + 4128)

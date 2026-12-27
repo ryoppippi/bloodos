@@ -1,18 +1,18 @@
 # BloodOS machine
 
-This single-core, little-endian AArch64 interpreter targets the integer-only BloodOS guest. Build from this directory with a Rust toolchain that includes `wasm32-unknown-unknown`.
+The [Blood interpreter](src/core.blood) implements the little-endian AArch64 subset used by BloodOS. Run these commands from the repository root in the development shell.
 
 ```sh
-rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -O -C strip=symbols lib.rs -o machine.wasm
-rustc --edition=2021 --test lib.rs -o test-machine
-./test-machine
+nu --no-config-file machine/build.nu
+(cd machine && blood test --engine vm && blood test --engine native)
 ```
 
 ## Host interface
 
-Instantiate a fresh module per reset. Supply `env.tx(byte)` as a synchronous UART output callback. Collect the byte and return before calling any export again. All numeric arguments and results are unsigned 32-bit values. Use `>>> 0` to display unsigned Wasm results in JavaScript.
+[The JavaScript adapter](../web/vm.mjs) creates a fresh WebAssembly instance and initialises the Blood runtime. It allocates the [board state](src/state.blood) and 32 MiB of initially zeroed guest RAM in the module’s memory. The loader checks each segment before writing to `ram` at offset `p_paddr - 0x40000000`.
 
-- `ram_ptr()` returns the offset in exported `memory` of 32 MiB of initially zeroed RAM. Copy each ELF load segment to `ram_ptr() + p_paddr - 0x40000000` after checking its bounds.
+The [Wasm exports](src/wasm.blood) import no host functions. An execution slice ends on a serial write, budget exhaustion, a wait or a stop. On a serial write, the low byte holds the character and the upper bits hold the remaining instruction budget plus one. The adapter delivers the byte and resumes with that budget. This keeps a zero byte distinct from status zero and bounds work across writes. The same pure instruction loop runs in the VM and native tests.
+
 - `boot(entry)` resets the processor and devices, preserves RAM and starts at EL1h with interrupts masked.
 - `step(budget)` runs up to the smaller of the budget and 1,000,000 instructions. It returns 0 when runnable, 1 while waiting for input, 2 at PSCI power-off, 3 for an unsupported EL1 instruction or translation regime and 4 when the EL1h synchronous exception vector cannot be fetched. Stops from 2 upwards persist until boot.
 - `rx(byte)` queues the low byte and returns 1 on success or 0 if the 1,024-byte queue is full.

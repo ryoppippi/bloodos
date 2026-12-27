@@ -90,7 +90,6 @@
           llvm = pkgs.llvmPackages_21;
           rust = (rust-overlay.lib.mkRustBin { } pkgs).stable."1.100.1".minimal.override {
             targets = [
-              "wasm32-unknown-unknown"
               "aarch64-unknown-none-softfloat"
             ];
           };
@@ -100,6 +99,7 @@
             llvm.lld
             llvm.llvm
             pkgs.coreutils
+            pkgs.nushell
             pkgs.gawk
           ];
           guestTools = tools ++ [
@@ -108,7 +108,6 @@
           ];
           developmentTools = guestTools ++ [
             pkgs.jq
-            rust
             pkgs.nodejs_24
           ];
           image = pkgs.runCommand "bloodos-image" { nativeBuildInputs = tools; } ''
@@ -144,9 +143,10 @@
             '';
           };
           samples = pkgs.linkFarm "bloodos-apps" (map buildExample examples);
-          machine = pkgs.runCommand "bloodos-machine" { nativeBuildInputs = [ rust ]; } ''
+          machine = pkgs.runCommand "bloodos-machine" { nativeBuildInputs = tools; } ''
+            ${setup}
             cp -R ${./machine} machine
-            sh machine/build.sh
+            nu --no-config-file machine/build.nu
             mkdir -p "$out"
             cp build/machine.wasm "$out/"
           '';
@@ -252,7 +252,6 @@
                 cp -R ${exampleSources}/examples bloodos/
                 cp ${./LICENSE} bloodos/LICENSE
                 cp ${./web/THIRD_PARTY_NOTICES.txt} bloodos/web/THIRD_PARTY_NOTICES.txt
-                cp ${rust}/share/doc/rust/COPYRIGHT-library.html bloodos/
                 cp ${./QUICKSTART.md} bloodos/README.md
                 cp ${./sdk/README.md} bloodos/sdk/README.md
                 cp bloodos/build/bloodos.html "$out/"
@@ -346,6 +345,7 @@
             program = "${extraTest}";
             meta.description = "Check the offline console and local lab in ${extraEngine}";
           };
+          devShells.comparison = pkgs.mkShellNoCC { packages = developmentTools ++ [ rust ]; };
           devShells.default = pkgs.mkShellNoCC {
             packages = developmentTools;
             shellHook = ''
