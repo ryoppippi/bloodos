@@ -46,7 +46,6 @@ priv fn run(mut state: System, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
         if state.tasks[0].wait is .Input && read_input() is .Some(byte) {
             state.tasks[0].context.x[0] = byte
             state.tasks[0].wait = .Ready
-            cursor = 0
         }
         let .Some(slot) = choose(state, cursor) else {
             if !(state.tasks[0].wait is .Input) { return false }

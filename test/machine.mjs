@@ -92,3 +92,32 @@ test('QEMU and Wasm agree on the syndrome, saved PC and fault address of five ex
   assert.equal(expected.trim().split('\n').length, 5)
   assert.equal(Buffer.from(serial).toString('ascii'), expected)
 })
+
+test('typing between worker slices preserves round-robin order', () => {
+  let serial = ''
+  const cpu = createMachine(wasm, kernel, byte => { serial += String.fromCharCode(byte) })
+  function send(text) {
+    for (const byte of Buffer.from(text)) assert.equal(cpu.rx(byte), 1)
+  }
+  function until(ready) {
+    for (let i = 0; i < 12000; i++) {
+      if (ready()) return
+      assert.ok(cpu.step(500) <= 1)
+    }
+    assert.fail('No progress during input: ' + serial)
+  }
+  assert.equal(drive(cpu), 1)
+  send('run\rrun\r')
+  until(() => serial.includes('PID 4') && serial.endsWith('blood> '))
+  for (let i = 0; i < 20; i++) {
+    cpu.step(2000)
+    const before = serial.length
+    send('a')
+    until(() => serial.length > before)
+  }
+  send('\x03ps\rhalt\r')
+  assert.equal(drive(cpu), 2)
+  const slices = Array.from(serial.matchAll(/primes +ready +(\d+)/g), hit => Number(hit[1]))
+  assert.equal(slices.length, 2)
+  assert.ok(slices.every(n => n >= 20), `Worker lost turns during input: ${slices}`)
+})
