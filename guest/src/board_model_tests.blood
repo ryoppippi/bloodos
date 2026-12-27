@@ -1,0 +1,77 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct BoardWrite { gap: u64, spare: u64, index: u64, peer: u64 }
+
+@derive(Copy, Eq, Hash)
+priv enum ForkState { Suspended, Writing(BoardWrite) }
+
+@derive(Copy)
+priv struct ForkCheck { ignore_peer: bool = false }
+
+impl verify.Model<ForkState, BoardWrite> for ForkCheck {
+    fn init(_m: Self, mut out: Vec<ForkState>) { out.push(.Suspended) }
+
+    fn actions(_m: Self, s: ForkState, mut out: Vec<BoardWrite>) {
+        if !(s is .Suspended) { return }
+        for gap in 0..10u64 {
+            for spare in (gap + 1)..11u64 {
+                for index in 0..9u64 {
+                    for peer in 0..8u64 { out.push(BoardWrite { gap, spare, index, peer }) }
+                }
+            }
+        }
+    }
+
+    fn step(_m: Self, _s: ForkState, w: BoardWrite) -> Option<ForkState> { .Some(.Writing(w)) }
+
+    fn check(m: Self, s: ForkState, mut broken: Vec<verify.FailureId>) {
+        let .Writing(w) = s else { return }
+        let map = BoardMap { frozen: BOARD_MASK }
+        let next = 0u64
+        for id in 0..11u64 {
+            if id == w.gap || id == w.spare { continue }
+            map.blocks[next] = id.to_u8()
+            next += 1
+        }
+        let current = map.blocks[w.index].to_u64()
+        // Only the target and the two blocks outside this map can change the answer.
+        let shared = (w.peer & 1) != 0
+        let busy_first = (w.peer & 2) != 0
+        let busy_last = (w.peer & 4) != 0
+        let peer = if shared { 1u64 << current } else { 0u64 }
+        if busy_first { peer |= 1u64 << w.gap }
+        if busy_last { peer |= 1u64 << w.spare }
+        let selected = private_block(map, if m.ignore_peer { 0u64 } else { peer }, w.index)
+        let .Some(block) = selected else {
+            if !shared || !busy_first || !busy_last {
+                broken.push(verify.FailureId.invariant("reserve", .Custom("unused block refused")))
+            }
+            return
+        }
+        if (shared && (block != w.gap && block != w.spare || (peer & (1u64 << block)) != 0)) ||
+            (!shared && block != current) {
+            broken.push(verify.FailureId.invariant("isolation", .Custom("wrong owner after a write")))
+            return
+        }
+        let writable = NORMAL | USER | PXN | UXN | BLOCK
+        let before = board_descriptor(map, w.index)
+        unfreeze(mut map, w.index, block)
+        if before != (board_block(current) | writable | READ_ONLY) ||
+            board_descriptor(map, w.index) != (board_block(block) | writable) ||
+            map.frozen != (511 ^ (1u64 << w.index)) || occupied(map).popcount() != 9 {
+            broken.push(verify.FailureId.invariant("mapping", .Custom("wrong block or permissions")))
+        }
+    }
+}
+
+@tag("verify")
+test "copy on write keeps the peer's RAM private for every board occupancy" {
+    let spec = verify.spec<ForkCheck, ForkState, BoardWrite>(ForkCheck {})
+    let graph = spec.explore(.{})
+    assert graph.is_exhausted() && graph.states_len() == 3961 && graph.generated_edges() == 3960
+
+    let mutant = verify.spec<ForkCheck, ForkState, BoardWrite>(ForkCheck { ignore_peer: true })
+    let result = mutant.try_explore(.{})
+    verify.breaks("write through shared RAM", result.verdict, .{ op: .Some("isolation") }).assert_caught()
+}

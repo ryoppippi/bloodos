@@ -25,7 +25,7 @@ impl verify.Model<AccessState, Request> for AccessModel {
     fn actions(_m: Self, s: AccessState, mut out: Vec<Request>) {
         if !(s is .Boot) { return }
         for mask in 0..16u64 {
-            for op in 0..27u64 { out.push(Request { mask, op }) }
+            for op in 0..29u64 { out.push(Request { mask, op }) }
             for op in [0x100000001u64, std.u64.MAX] { out.push(Request { mask, op }) }
         }
     }
@@ -57,8 +57,8 @@ test "an app receives exactly the services granted at boot" {
     let result = spec.try_explore(.{})
     result.verdict.assert_proved()
     assert result.space.is_exhausted()
-    assert result.space.states_len() == 465
-    assert result.space.generated_edges() == 464
+    assert result.space.states_len() == 497
+    assert result.space.generated_edges() == 496
 
     let mutant = verify.spec<AccessModel, AccessState, Request>(AccessModel { leak_input: true })
     let bad = mutant.try_explore(.{})

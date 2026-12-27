@@ -61,14 +61,18 @@ priv fn private_block(map: BoardMap, others: u64, index: u64) -> Option<u64> {
     if spare < BOARD_POOL { .Some(spare) } else { .None }
 }
 
+priv fn unfreeze(mut map: BoardMap, index: u64, block: u64) {
+    map.blocks[index] = block.to_u8()
+    map.frozen &= ~(1u64 << index)
+}
+
 priv fn copy_on_write(mut state: System, slot: u64, esr: u64, address: u64) -> bool needs { Mmu } {
     let .Some(index) = board_write_index(esr, address) else { return false }
     let previous = state.tasks[slot].board
     let .Some(block) = private_block(previous, other_blocks(state, slot), index) else { return false }
     let source = previous.blocks[index].to_u64()
     if source != block { Mmu.copy(board_block(block), board_block(source), LARGE_PAGE) }
-    state.tasks[slot].board.blocks[index] = block.to_u8()
-    state.tasks[slot].board.frozen &= ~(1u64 << index)
+    unfreeze(mut state.tasks[slot].board, index, block)
     map_board(state.tasks[slot].space, state.tasks[slot].board)
     true
 }

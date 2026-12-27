@@ -4,7 +4,7 @@
 nix run .#verify
 ```
 
-The [runner](../tools/verify.blood) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
+The [runner](../tools/verify.blood) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all twelve tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
 
 From `guest/` in the development shell, run `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. For all models on one engine, use `blood test --engine vm --tag verify --timeout 180`.
 
@@ -26,7 +26,8 @@ passing a random sample cannot satisfy this check.
 | [ELF](../guest/src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
 | [Mappings](../guest/src/mapping_model_tests.blood) | 2,041 | Use every contiguous extent in the 16-page window, three permission sets and five file lengths. Check table indices, descriptor bits and copy sizes in the actual page plan. |
 | [Boot record](../guest/src/boot_model_tests.blood) | 1,075 | Check a blank header, every single-bit change to a blank or explicit zero-grant header, and each flag value 0–32 paired with each mask 0–16. Compare acceptance and decoded fields. |
-| [App grants](../guest/src/grants_model_tests.blood) | 465 | Decode all 16 explicit masks and classify 29 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
+| [Forked RAM](../guest/src/board_model_tests.blood) | 3,961 | All 55 occupancies of nine out of eleven 2 MiB blocks in ascending order, nine target positions and eight combinations of peer use of the target and free pair. Check refusal on exhaustion, sole ownership, block choice and protection. Ignoring the peer must produce a counterexample. |
+| [App grants](../guest/src/grants_model_tests.blood) | 497 | Decode all 16 explicit masks and classify 31 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
 | [RAM files](../guest/src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
 | [Pipe](../guest/src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
 | [Pipe shutdown](../guest/src/jobs_model_tests.blood) | 199 | Explore 658 choices of read, write, exit and fault across two stages. Check blocking, wake-ups, frame ownership and the waiting shell. |
