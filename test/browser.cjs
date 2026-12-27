@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const { readFile } = require('node:fs/promises')
+const { readFile, realpath } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
 const engine = require('./browser-engine.cjs')
 
@@ -8,13 +8,15 @@ async function run() {
   try {
     const context = await browser.newContext({ offline: true, viewport: { width: 1280, height: 800 } })
     const errors = []
-    const url = pathToFileURL(process.argv[2] || 'build/bloodos.html').href
+    // Firefox drops the fragment when it follows a file URL through a Nix symlink.
+    const url = pathToFileURL(await realpath(process.argv[2] || 'build/bloodos.html')).href
     async function boot(profile, hash = '') {
       const page = await profile.newPage()
       page.on('pageerror', error => errors.push(error.message))
       page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
       page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()) })
       await page.goto(url + hash)
+      assert.equal(new URL(page.url()).hash, hash)
       await page.locator('#state[data-state=idle]').waitFor({ timeout: 60000 })
       page.setDefaultTimeout(5000)
       return page
