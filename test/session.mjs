@@ -9,14 +9,16 @@ import { createMachine } from '../web/vm.mjs'
 const kernel = readFileSync('build/kernel.elf')
 const wasm = readFileSync('build/machine.wasm')
 
-export function session(record, commands = '', { ending = /\nPASS\n$/, timeout = 8000, slices = 300 } = {}) {
+export function session(record, commands = '', { ending = /\nPASS\n$/, timeout = 8000, slices = 300, onTrace } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bloodos-test-'))
   try {
     writeFileSync(join(dir, 'boot.bin'), record)
+    const tracing = onTrace ? ['-d', 'int', '-D', 'irq.log'] : []
     const qemu = spawnSync(board[0], [...board.slice(1), resolve('build/kernel.elf'), '-device',
-      'loader,file=boot.bin,force-raw=on,addr=0x41000000'], { cwd: dir, input: commands, timeout })
+      'loader,file=boot.bin,force-raw=on,addr=0x41000000', ...tracing], { cwd: dir, input: commands, timeout })
     if (qemu.error) throw qemu.error
     assert.equal(qemu.status, 0, qemu.stderr.toString())
+    if (onTrace) onTrace(readFileSync(join(dir, 'irq.log'), 'utf8'))
     const out = []
     const cpu = createMachine(wasm, kernel, b => out.push(b), record)
     for (const byte of Buffer.from(commands)) assert.equal(cpu.rx(byte), 1)

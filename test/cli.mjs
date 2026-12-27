@@ -118,13 +118,13 @@ test('the two boards reproduce the model counterexample and its boundary case', 
 })
 
 test('twins leaves two independent operating systems at the prompt', () => {
-  const input = 'twins\rnest 3\rcat world\r\x1akill 3\rnest 4\rcat world\rhalt\rmem\rhalt\r'
+  const input = 'twins\rnest 3\rcat world\r\x1akill 3\rps\rfork 4\rps\rkill 5\rnest 4\rcat world\rhalt\rmem\rhalt\r'
   for (const mode of [[], ['--wasm']]) {
     const { stdout, stderr } = invoke(['twins', ...mode], input)
     assert.equal(stderr.length, 0)
     const log = stdout.toString()
     assert.match(log, /\| blood> write world \nForked board 3 as PID 4\./)
-    assert.equal(log.match(/7\/9 shared/g)?.length, 2)
+    assert.deepEqual(log.match(/\d\/9 shared/g), ['7/9 shared', '7/9 shared', '0/9 shared', '9/9 shared', '9/9 shared'])
     assert.match(log, /A board is already suspended/)
     assert.deepEqual(log.match(/^\| (RED|BLUE)$/gm), ['| RED', '| BLUE', '| RED', '| BLUE'])
     assert.match(log, /^Stopped PID 3$/m)

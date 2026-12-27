@@ -6,8 +6,8 @@ import { session } from './session.mjs'
 
 const nested = { ending: /\nblood> halt\nPASS\n$/, timeout: 30000, slices: 2500 }
 
-function boards(keys) {
-  return session(bootRecord(), keys, nested).toString()
+function boards(keys, onTrace) {
+  return session(bootRecord(), keys, { ...nested, onTrace }).toString()
 }
 
 test('a second EL1 boots inside EL0, suspends mid-line and powers off without touching its parent', () => {
@@ -22,9 +22,14 @@ test('a second EL1 boots inside EL0, suspends mid-line and powers off without to
 })
 
 test('fork copies an unfinished command, both sides can write and either can outlive the other', () => {
+  let faults
   const out = boards('write flag OUTER\rnest\rwrite flag BORN\rwrite flag \x1a' +
     'fork 1\rfork 3\rfork 4\rnest\rnest 3\rRED\rcat flag\r\x1anest 4\rBLUE\rcat flag\r\x1a' +
-    'nest 3\rcat flag\rhalt\rnest 4\rcat flag\rhalt\rcat flag\rmem\rhalt\r')
+    'nest 3\rcat flag\rhalt\rnest 4\rcat flag\rhalt\rcat flag\rmem\rhalt\r', trace => {
+    const writes = trace.matchAll(/with ESR 0x24\/0x9200004e\n\.\.\.with FAR (0x[\da-f]+)/g)
+    faults = Array.from(writes, match => (Number(match[1]) - 0x42000000) >>> 21).sort()
+  })
+  assert.deepEqual(faults, [0, 0, 2, 2])
   assert.match(out, /No such suspended board/)
   assert.equal(out.match(/Two boards\./g)?.length, 2)
   assert.equal(out.match(/\| Hello from Blood!/g)?.length, 1)
