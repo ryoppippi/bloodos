@@ -7,16 +7,10 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  inputs.rust-overlay = {
-    url = "github:oxalica/rust-overlay";
-    inputs.nixpkgs.follows = "nixpkgs";
-  };
-
   outputs =
     {
       nixpkgs,
       blood-nix,
-      rust-overlay,
       ...
     }:
     let
@@ -88,11 +82,6 @@
             chmod -R u+w "$BLOOD_PKG_CACHE"
           '';
           llvm = pkgs.llvmPackages_21;
-          rust = (rust-overlay.lib.mkRustBin { } pkgs).stable."1.100.1".minimal.override {
-            targets = [
-              "aarch64-unknown-none-softfloat"
-            ];
-          };
           tools = [
             blood
             llvm.clang-unwrapped
@@ -338,7 +327,6 @@
             program = "${extraTest}";
             meta.description = "Check the offline console and local lab in ${extraEngine}";
           };
-          devShells.comparison = pkgs.mkShellNoCC { packages = developmentTools ++ [ rust ]; };
           devShells.default = pkgs.mkShellNoCC {
             packages = developmentTools;
             shellHook = ''

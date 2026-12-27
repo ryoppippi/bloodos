@@ -11,11 +11,12 @@ Only that checkpoint was implemented twice. The later MMU, page allocator, IPC, 
 Run this from a Git checkout containing the checkpoint.
 
 ```sh
-nix develop .#comparison --command ./comparison/run.sh
+nix develop --command nu --no-config-file build-web.nu
+nix develop --command nu --no-config-file comparison/run.nu
 nix run .#verify
 ```
 
-The first script extracts the original commit into a temporary directory, rebuilds it, and links [the Rust version](kernel.rs) with its boot object. It runs both images, checks the output and exception traces, checks for unresolved symbols, and saves the artefacts in `build/comparison/`. A shallow checkout may need the older commit fetched first.
+The [comparison](run.nu) extracts two commits into temporary directories. The original checkpoint supplies the Blood kernel and shared boot object. The [reference revision](https://github.com/x-ryoppippi/bloodos/tree/d655f49e09859b4246736573cdf15acc4084fe34) supplies the Rust source and its pinned Nix development shell. Only this optional experiment uses that shell. It checks the two guests' output, exception traces and unresolved symbols and saves the artefacts in `build/comparison/`. A shallow checkout needs both commits in its history.
 
 ## Observed on Apple silicon
 
@@ -42,6 +43,14 @@ Hello from Blood!
 Timer IRQ 30: ABABAB
 PASS
 ```
+
+## Replacing the browser CPU
+
+The [interpreter](../machine) now builds straight from Blood to `wasm32-unknown-unknown`. The [comparison harness](cpu.mjs) runs the same AArch64 binaries through the historical Rust CPU and its Blood replacement. It compares the status, exception level, program counter, last instruction, interrupt count and output length at each pause. It compares the entire UART stream and all 32 MiB of RAM after each guest powers off.
+
+The first port matched at 35,360 pauses across six workloads covering scheduling, the demo, binary I/O, exceptions, page permissions and HTTP. The Rust module was 33,641 bytes. The Blood module was 21,500 bytes after using checked little-endian loads in the page walker. The adapter receives serial bytes as return values, so the module imports no functions.
+
+The harness also times the demo from the first execution slice until power-off, excluding instantiation and input setup. It alternates the order, discards three warm-up runs per engine and reports the median and range of eleven more. On one Apple silicon run, medians were 31.6 ms for Rust and 30.4 ms for Blood. The ranges overlapped. This tests one workload in Node and cannot establish a general speed advantage or equivalence for all instructions.
 
 ## What helped in Blood
 
@@ -75,7 +84,7 @@ These checks are useful at different levels. An effect signature does not constr
 
 ## What cost more in Blood
 
-- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../sdk/compile.sh) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
+- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../sdk/compile.nu) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
 - **Runtime assumptions.** The two Blood entry points use `@c_fn(..., signal_safe: true)`. Reachable bounds, shift, division and overflow traps still need explicit handling. [The small runtime](../runtime.S) supplies those traps, `memcpy` and `memset`. Linking will fail if a new live dependency requires an unavailable symbol.
 - **An actual portability failure.** A command parser refactor passed both Blood test engines but left an out-of-line `std.bytes.eq` reference in the guest. The byte-specialised fallback uses SIMD, which the guest context does not save. The shared `same` helper now uses `std.slice.eq<u8>`. Link and execution tests on both machines caught what host-only tests missed.
 
