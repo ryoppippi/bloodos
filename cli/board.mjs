@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { setImmediate } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bootRecord, demoCommands, serialReader } from '../web/boot.mjs'
@@ -21,39 +22,115 @@ export async function withBoot(record, launch) {
   }
 }
 
-export function runShell(options) {
-  return withBoot(bootRecord(options), async (script, args, cwd) => {
-    let data
-    let tail = ''
-    let output = []
-    const reader = serialReader(byte => output.push(byte), (tag, bytes) => {
-      if (tag !== 'F' || !options.save || data || bytes.length < 9) {
-        throw new Error('Unexpected snapshot response')
-      }
-      data = bytes
-    })
-    const child = spawn('sh', [script, ...args], { cwd, stdio: ['inherit', 'pipe', 'inherit'] })
-    async function forward() {
-      for await (const chunk of child.stdout) {
-        for (const byte of chunk) reader.push(byte)
-        if (output.length === 0) continue
-        const bytes = Buffer.from(output)
-        output = []
-        tail = (tail + bytes.toString('latin1')).slice(-6)
-        if (!process.stdout.write(bytes)) await once(process.stdout, 'drain')
-      }
-      reader.end()
+// Clear any unterminated command before delivering Ctrl+D on a closed pipe.
+const eof = Buffer.of(21, 4)
+
+export async function runShell(options, wasm) {
+  let data
+  let tail = ''
+  let output = []
+  const reader = serialReader(byte => output.push(byte), (tag, bytes) => {
+    if (tag !== 'F' || !options.save || data || bytes.length < 9) {
+      throw new Error('Unexpected snapshot response')
     }
-    try {
-      const [[code]] = await Promise.all([once(child, 'close'), forward()])
-      if (code !== 0 || tail !== '\nPASS\n' || (options.save && !data)) {
-        throw new Error('Guest did not shut down cleanly')
-      }
-      return data
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill()
-    }
+    data = bytes
   })
+  async function flush() {
+    if (output.length === 0) return
+    const bytes = Buffer.from(output)
+    output = []
+    tail = (tail + bytes.toString('latin1')).slice(-6)
+    if (!process.stdout.write(bytes)) await once(process.stdout, 'drain')
+  }
+  const record = bootRecord(options)
+  if (wasm) await interactiveMachine(record, reader.push, flush)
+  else await withBoot(record, (script, args, cwd) => interactiveQemu(script, args, cwd, reader.push, flush))
+  reader.end()
+  if (tail !== '\nPASS\n' || (options.save && !data)) throw new Error('Guest did not shut down cleanly')
+  return data
+}
+
+async function interactiveQemu(script, args, cwd, write, flush) {
+  const { stdin } = process
+  const child = spawn('sh', [script, ...args], {
+    cwd, stdio: [stdin.isTTY ? 'inherit' : 'pipe', 'pipe', 'inherit'],
+  })
+  const finish = () => child.stdin.end(eof)
+  async function forward() {
+    for await (const chunk of child.stdout) {
+      for (const byte of chunk) write(byte)
+      await flush()
+    }
+  }
+  if (child.stdin) {
+    child.stdin.on('error', error => {
+      if (error.code !== 'EPIPE') child.kill()
+    })
+    stdin.once('end', finish)
+    stdin.pipe(child.stdin, { end: false })
+  }
+  try {
+    const [[code]] = await Promise.all([once(child, 'close'), forward()])
+    if (code !== 0) throw new Error('QEMU stopped unexpectedly')
+  } finally {
+    if (child.stdin) {
+      stdin.off('end', finish)
+      stdin.unpipe(child.stdin)
+      stdin.pause()
+    }
+    if (child.exitCode === null && child.signalCode === null) child.kill()
+  }
+}
+
+function machine(record, write) {
+  return createMachine(readFileSync(join(root, 'build/machine.wasm')), readFileSync(kernel), write, record)
+}
+
+async function interactiveMachine(record, write, flush) {
+  const cpu = machine(record, write)
+  const { stdin } = process
+  const raw = stdin.isRaw
+  let chunk
+  let offset = 0
+  let closed = false
+  let error
+  let wake
+  const signal = () => wake?.()
+  const fail = cause => { error = cause; signal() }
+  if (stdin.isTTY) stdin.setRawMode(true)
+  stdin.on('readable', signal).on('end', signal).on('error', fail)
+  try {
+    for (;;) {
+      if (error) throw error
+      if (!chunk) {
+        chunk = stdin.read()
+        offset = 0
+        if (!chunk && stdin.readableEnded && !closed) {
+          closed = true
+          chunk = eof
+        }
+      }
+      if (chunk) {
+        while (offset < chunk.length && cpu.rx(chunk[offset]) === 1) offset++
+        if (offset === chunk.length) chunk = null
+      }
+      const status = cpu.step(50000)
+      await flush()
+      if (status === 2) return
+      if (status > 2) throw new Error('Guest stopped at 0x' + (cpu.pc() >>> 0).toString(16))
+      if (status === 1 && !chunk && !stdin.readableLength && !error) {
+        if (closed) throw new Error('Guest requested input after EOF')
+        if (!stdin.readableEnded) await new Promise(resolve => { wake = resolve })
+        wake = undefined
+      } else {
+        await setImmediate()
+      }
+    }
+  } finally {
+    stdin.off('readable', signal).off('end', signal).off('error', fail)
+    stdin.pause()
+    if (stdin.isTTY) stdin.setRawMode(raw)
+  }
 }
 
 function qemu(script, args, cwd, input = '') {
@@ -65,10 +142,10 @@ function qemu(script, args, cwd, input = '') {
 
 function emulate(record, keys = []) {
   const data = []
-  const cpu = createMachine(readFileSync(join(root, 'build/machine.wasm')), readFileSync(kernel), byte => {
+  const cpu = machine(record, byte => {
     if (data.length >= 32768) throw new Error('Guest result too large')
     data.push(byte)
-  }, record)
+  })
   for (const byte of keys) {
     if (cpu.rx(byte) !== 1) throw new Error('Input exceeds the virtual UART capacity')
   }

@@ -11,7 +11,7 @@ const usage = `BloodOS • one ARM64 guest, two machines
 
   bloodos                         boot an empty QEMU guest
   bloodos demo                    run the same session on QEMU and Wasm and compare
-  bloodos shell [app]             attach an app, then type app at the prompt
+  bloodos shell [--wasm] [app]    attach an app, then type app at the prompt
     --restore FILE.bfs            restore a saved RAM directory at boot
     --save FILE.bfs               save on a clean halt to a new file
   bloodos lab [--port N]          edit Blood in the browser with a local compiler
@@ -38,14 +38,14 @@ function terminal(text) {
   return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '?')
 }
 
-async function shell(file, { restore, save }) {
+async function shell(file, { restore, save, wasm }) {
   if (save !== undefined && (!save || lstatSync(save, { throwIfNoEntry: false }))) {
     throw new Error('Choose a new snapshot path. The destination is empty or already exists.')
   }
   const files = restore === undefined ? undefined : readBounded(restore, 8192)
   if (files?.length === 0) throw new Error('Snapshot is empty')
   const program = file === undefined ? undefined : await programFrom(file)
-  const data = await runShell({ program, files, save: save !== undefined })
+  const data = await runShell({ program, files, save: save !== undefined }, wasm)
   if (save !== undefined) writeFileSync(save, data, { flag: 'wx', mode: 0o600 })
 }
 
@@ -72,7 +72,7 @@ async function main() {
   })
   if (values.help || positionals[0] === 'help') return console.log(usage)
   const [command = 'shell', file] = positionals
-  if (positionals.length > 2 || (values.wasm && command !== 'run') ||
+  if (positionals.length > 2 || (values.wasm && command !== 'run' && command !== 'shell') ||
       (values.port !== undefined && command !== 'serve' && command !== 'lab') ||
       (command !== 'shell' && (values.save !== undefined || values.restore !== undefined)) ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)

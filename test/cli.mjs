@@ -79,3 +79,27 @@ test('the packaged demo checks the two boards against the same real session', ()
   assert.match(log, /\nPASS\n$/)
   assert.match(stderr.toString(), new RegExp('QEMU and Wasm matched all ' + stdout.length + ' UART bytes'))
 })
+
+test('Wasm and QEMU handle multiple UART buffers, clean EOF and cancelled partial commands', () => {
+  const input = 'echo abc\x7fd\necho cancelled\x03' + 'echo input\n'.repeat(110) + 'write drop partial'
+  const run = mode => invoke(['shell', ...mode], input).stdout
+  const output = run(['--wasm'])
+  assert.deepEqual(run([]), output)
+  assert.match(output.toString(), /\nabd\nblood> echo cancelled\^C\n/)
+  assert.equal(output.toString().match(/\ninput\n/g).length, 110)
+  assert.match(output.toString(), /\nPASS\n$/)
+})
+
+test('Wasm saves files for QEMU and resumes QEMU snapshots with an attached app', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'bloodos-boards-'))
+  try {
+    const app = resolve('build/upper.elf')
+    invoke(['shell', '--wasm', '--save', 'first.bfs'], 'write memo saved\n', tmp)
+    invoke(['shell', '--restore', 'first.bfs', '--save', 'next.bfs'], 'echo again >> memo\nhalt\n', tmp)
+    const { stdout } = invoke(['shell', app, '--wasm', '--restore', 'next.bfs'], 'app < memo\nhalt\n', tmp)
+    assert.match(stdout.toString(), /SAVEDAGAIN/)
+    assert.doesNotMatch(stdout.toString(), /\x1e/)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
