@@ -1,35 +1,34 @@
 namespace kernel
 
-priv const BOARD_RAM: u64 = 0x42000000
-priv const LARGE_PAGE: u64 = 0x200000
-priv const BOARD_BLOCKS: u64 = 9
-
-priv fn board_block(index: u64) -> u64 {
-    // Keep the entire 2 MiB block containing the outer boot record out of EL0.
-    let offset = if index < 4 { index } else { index + 1 }
-    0x40800000 + offset * LARGE_PAGE
-}
-
 priv fn board_pid(state: System) -> u64 {
+    let pid = 0u64
     for task in state.tasks {
-        if task.kind == kernel.abi.BOARD { return task.pid }
+        if task.kind != kernel.abi.BOARD { continue }
+        if pid != 0 { return kernel.abi.TWO_BOARDS }
+        pid = task.pid
     }
-    0
+    pid
 }
 
-priv fn board_start(mut state: System) -> u64 needs { Mmu } {
+priv fn suspended_board(state: System, pid: u64) -> Option<u64> {
+    let .Some(slot) = locate(state, pid) else { return .None }
+    if state.tasks[slot].kind != kernel.abi.BOARD || !(state.tasks[slot].wait is .Console) { return .None }
+    .Some(slot)
+}
+
+priv fn board_start(mut state: System, requested: u64) -> u64 needs { Mmu } {
     let entry = Mmu.board_entry()
     if entry == 0 { return kernel.abi.NO_BOARD }
+    if requested != 0 {
+        if suspended_board(state, requested) is .None { return kernel.abi.BAD_BOARD }
+        return requested
+    }
     let current = board_pid(state)
     if current != 0 { return current }
     let pid = claim(mut state, kernel.abi.BOARD)
     let .Some(slot) = locate(state, pid) else { return 0 }
     map_user(state.tasks[slot].space)
-    let table = state.tasks[slot].space.pages[1]
-    let first = (BOARD_RAM >> 21) & 511
-    for i in 0..BOARD_BLOCKS {
-        Mmu.entry(table, first + i, board_block(i) | NORMAL | USER | PXN | UXN | BLOCK)
-    }
+    map_board(state.tasks[slot].space, state.tasks[slot].board)
     state.tasks[slot].context.pc = entry
     state.tasks[slot].context.x[1] = BOARD_RAM
     state.tasks[slot].context.x[2] = BOARD_BLOCKS * LARGE_PAGE
@@ -37,10 +36,28 @@ priv fn board_start(mut state: System) -> u64 needs { Mmu } {
     pid
 }
 
+priv fn fork_board(mut state: System, pid: u64) -> u64 needs { Mmu } {
+    let .Some(parent) = suspended_board(state, pid) else { return kernel.abi.BAD_BOARD }
+    if board_pid(state) == kernel.abi.TWO_BOARDS { return kernel.abi.TWO_BOARDS }
+    let child = claim(mut state, kernel.abi.BOARD)
+    let .Some(slot) = locate(state, child) else { return 0 }
+    map_user(state.tasks[slot].space)
+    // Addresses stay the same. The monitor's stack holds the virtual CPU and UART.
+    for i in 3..SPACE_PAGES {
+        Mmu.copy(state.tasks[slot].space.pages[i], state.tasks[parent].space.pages[i], PAGE)
+    }
+    state.tasks[slot].context = state.tasks[parent].context.clone()
+    state.tasks[slot].wait = .Console
+    state.tasks[parent].board.frozen = BOARD_MASK
+    state.tasks[slot].board = state.tasks[parent].board
+    map_board(state.tasks[parent].space, state.tasks[parent].board)
+    map_board(state.tasks[slot].space, state.tasks[slot].board)
+    child
+}
+
 priv fn connect(mut state: System, pid: u64, byte: u64) -> bool {
-    let .Some(slot) = locate(state, pid) else { return false }
-    if byte > kernel.abi.ATTACH || state.tasks[slot].kind != kernel.abi.BOARD ||
-        !(state.tasks[slot].wait is .Console) || !(state.tasks[0].wait is .Ready) { return false }
+    let .Some(slot) = suspended_board(state, pid) else { return false }
+    if byte > kernel.abi.ATTACH || !(state.tasks[0].wait is .Ready) { return false }
     state.tasks[0].wait = .Child(pid)
     wake(mut state.tasks[slot], byte)
     true

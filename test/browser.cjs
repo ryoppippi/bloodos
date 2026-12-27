@@ -340,7 +340,7 @@ async function run() {
       await touch.setViewportSize({ width, height })
       await touch.waitForFunction(h => document.querySelector('.app').clientHeight === h, height)
       await touch.locator('[data-command=ps]').tap()
-      await touch.locator('#log').getByText('PID NAME STATE SLICES PRIME', { exact: true }).nth(i).waitFor()
+      await touch.locator('#log').getByText('PID NAME STATE SLICES DETAIL', { exact: true }).nth(i).waitFor()
       assert.ok(await touch.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       assert.ok(await touch.locator('#scroll').evaluate(element => element.clientHeight >= 100))
       assert.ok(await touch.locator('#scroll').evaluate(atBottom))

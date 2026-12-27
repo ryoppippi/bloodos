@@ -31,7 +31,8 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
             if (session.boot.flags & 4) != 0 && arg <= 0xffffffff && export_files(session.files, arg) { return 1 }
             return 0
         }
-        if op == kernel.abi.SPAWN && arg == kernel.abi.BOARD { return board_start(mut state) }
+        if op == kernel.abi.SPAWN && arg == kernel.abi.BOARD { return board_start(mut state, extra) }
+        if op == kernel.abi.FORK_BOARD { return fork_board(mut state, arg) }
         if op == kernel.abi.CONNECT {
             if !connect(mut state, arg, extra) { return 2 }
             return 0
@@ -109,6 +110,8 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                 .Timer => break
                 .UnexpectedIrq => return false
                 .Fault(esr) => {
+                    if state.tasks[slot].kind == kernel.abi.BOARD &&
+                        copy_on_write(mut state, slot, esr, Cpu.fault_address()) { continue }
                     let status = if stage || state.tasks[slot].kind == kernel.abi.BOARD { kernel.abi.FAULTED }
                         else if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
                     if !finish(mut state, mut session.job, slot, status) { return false }

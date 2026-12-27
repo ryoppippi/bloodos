@@ -1,0 +1,74 @@
+namespace kernel
+
+priv const BOARD_RAM: u64 = 0x42000000
+priv const LARGE_PAGE: u64 = 0x200000
+priv const BOARD_BLOCKS: u64 = 9
+priv const BOARD_POOL: u64 = 11
+priv const BOARD_MASK: u64 = (1 << BOARD_BLOCKS) - 1
+
+@derive(Copy)
+priv struct BoardMap {
+    blocks: [u8; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    frozen: u64 = 0
+}
+
+priv fn board_block(index: u64) -> u64 {
+    // Keep the entire 2 MiB block containing the outer boot record out of EL0.
+    let offset = if index < 4 { index } else { index + 1 }
+    0x40800000 + offset * LARGE_PAGE
+}
+
+priv fn board_descriptor(map: BoardMap, index: u64) -> u64 {
+    let flags = NORMAL | USER | PXN | UXN | BLOCK
+    if (map.frozen & (1u64 << index)) != 0 { flags |= READ_ONLY }
+    board_block(map.blocks[index].to_u64()) | flags
+}
+
+priv fn map_board(space: Space, map: BoardMap) needs { Mmu } {
+    for i in 0..BOARD_BLOCKS {
+        Mmu.entry(space.pages[1], ((BOARD_RAM >> 21) & 511) + i, board_descriptor(map, i))
+    }
+}
+
+priv fn occupied(map: BoardMap) -> u64 {
+    let mask = 0u64
+    for block in map.blocks { mask |= 1u64 << block }
+    mask
+}
+
+priv fn other_blocks(state: System, slot: u64) -> u64 {
+    let mask = 0u64
+    for i in 0..state.tasks.len() {
+        if i != slot && state.tasks[i].kind == kernel.abi.BOARD {
+            mask |= occupied(state.tasks[i].board)
+        }
+    }
+    mask
+}
+
+priv fn board_write_index(esr: u64, va: u64) -> Option<u64> {
+    // Only retry a lower-EL write permission fault on our level-2 blocks.
+    if esr >> 26 != 0x24 || (esr & 0x7ff) != 0x4e || va < BOARD_RAM { return .None }
+    let index = (va - BOARD_RAM) / LARGE_PAGE
+    if index < BOARD_BLOCKS { .Some(index) } else { .None }
+}
+
+priv fn private_block(map: BoardMap, others: u64, index: u64) -> Option<u64> {
+    if index >= BOARD_BLOCKS || (map.frozen & (1u64 << index)) == 0 { return .None }
+    let current = map.blocks[index].to_u64()
+    if (others & (1u64 << current)) == 0 { return .Some(current) }
+    let spare = (~(occupied(map) | others)).trailing_zeros()
+    if spare < BOARD_POOL { .Some(spare) } else { .None }
+}
+
+priv fn copy_on_write(mut state: System, slot: u64, esr: u64, address: u64) -> bool needs { Mmu } {
+    let .Some(index) = board_write_index(esr, address) else { return false }
+    let previous = state.tasks[slot].board
+    let .Some(block) = private_block(previous, other_blocks(state, slot), index) else { return false }
+    let source = previous.blocks[index].to_u64()
+    if source != block { Mmu.copy(board_block(block), board_block(source), LARGE_PAGE) }
+    state.tasks[slot].board.blocks[index] = block.to_u8()
+    state.tasks[slot].board.frozen &= ~(1u64 << index)
+    map_board(state.tasks[slot].space, state.tasks[slot].board)
+    true
+}

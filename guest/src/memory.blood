@@ -49,6 +49,10 @@ priv fn init_memory() needs { Mmu } {
         Mmu.entry(KERNEL_PAGES, i, address | NORMAL | UXN | flags | 3)
     }
     map_kernel(KERNEL_ROOT, KERNEL_RAM)
+    for i in 0..BOARD_POOL {
+        let address = board_block(i)
+        Mmu.entry(KERNEL_RAM, (address >> 21) & 511, address | NORMAL | PXN | UXN | BLOCK)
+    }
     Mmu.enable(KERNEL_ROOT)
 }
 

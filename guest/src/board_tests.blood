@@ -4,7 +4,7 @@ test "the board has a private RAM window outside both the frame pool and boot re
     assert BOARD_RAM % LARGE_PAGE == 0
     assert BOARD_RAM >= 0x42000000
     assert BOARD_BLOCKS * LARGE_PAGE > BOOT_BUFFER - 0x40000000 + MAX_ELF + 16384
-    for i in 0..BOARD_BLOCKS {
+    for i in 0..BOARD_POOL {
         let address = board_block(i)
         assert address >= 0x40800000 && address + LARGE_PAGE <= 0x42000000
         assert address % LARGE_PAGE == 0 && address != BOOT_BUFFER
@@ -35,4 +35,40 @@ test "the shell and its board take turns and cannot connect to another task" {
     assert reap(mut state, 4, 0)
     assert state.tasks[0].wait is .Ready && state.tasks[0].context.x[0] == 4u64 << 32
     assert board_pid(state) == 0 && free_pages(state.frames) == 43
+}
+
+test "only a permission fault on a protected board block can make a private copy" {
+    let start = BOARD_RAM
+    let end = start + BOARD_BLOCKS * LARGE_PAGE
+    assert board_write_index(0x9200004e, start) is .Some(0)
+    assert board_write_index(0x9200004e, end - 1) is .Some(8)
+    assert board_write_index(0x9200004e, start - 1) is .None
+    assert board_write_index(0x9200004e, end) is .None
+    for esr in [0x9200000eu64, 0x9200004f, 0x92000046, 0x920000ce, 0x9200044e, 0x9600004e] {
+        assert board_write_index(esr, start) is .None
+    }
+    let map = BoardMap {}
+    assert private_block(map, BOARD_MASK, 0) is .None
+    map.frozen = BOARD_MASK
+    assert private_block(map, BOARD_MASK, 9) is .None
+    assert private_block(map, 0, 0) is .Some(0)
+    assert private_block(map, BOARD_MASK, 0) is .Some(9)
+    assert private_block(map, 0x7ff, 0) is .None
+}
+
+test "a fork never hands the other board's block to the writer" {
+    let a = BoardMap { frozen: BOARD_MASK }
+    let b = a
+    for index in [2u64, 0] {
+        let .Some(spare) = private_block(a, occupied(b), index) else { assert false; return }
+        a.blocks[index] = spare.to_u8()
+        a.frozen &= ~(1u64 << index)
+        assert private_block(b, occupied(a), index) is .Some(block) && block == index
+        assert (board_descriptor(a, index) & READ_ONLY) == 0
+        assert (board_descriptor(b, index) & READ_ONLY) != 0
+        assert private_block(a, occupied(b), index) is .None
+    }
+    assert private_block(a, occupied(b), 3) is .None
+    assert private_block(a, 0, 3) is .Some(3)
+    assert (occupied(a) & occupied(b)).popcount() == 7
 }

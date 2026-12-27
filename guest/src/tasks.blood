@@ -10,6 +10,7 @@ priv struct Task {
     kind: u64 = 0
     context: Context = Context { pc: USER_IMAGE, sp: STACK_TOP }
     space: Space = Space {}
+    board: BoardMap = BoardMap {}
     quanta: u64 = 0
     progress: u64 = 0
     idle_slices: u64 = 0
@@ -72,6 +73,9 @@ priv fn inspect(state: System, slot: u64, field: u64) -> u64 {
     if field == kernel.abi.BLOCKED && !(state.tasks[slot].wait is .Ready) { return 1 }
     if field == kernel.abi.SLICES { return state.tasks[slot].quanta }
     if field == kernel.abi.PROGRESS { return state.tasks[slot].progress }
+    if field == kernel.abi.SHARED && state.tasks[slot].kind == kernel.abi.BOARD {
+        return (occupied(state.tasks[slot].board) & other_blocks(state, slot)).popcount()
+    }
     0
 }
 
