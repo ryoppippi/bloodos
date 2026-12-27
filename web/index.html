@@ -905,14 +905,20 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     scroll.scrollTop = scroll.scrollHeight;
   }
 
+  function tooLong(length) {
+    if (length <= INPUT_LIMIT) return false;
+    notify('Too long to send. The limit is ' + whole.format(INPUT_LIMIT) + ' characters.');
+    return true;
+  }
+
   function send(bytes) {
     if (!bytes.length) return;
     if (stopped() || !worker) {
       notify('The machine is stopped. Reboot to type again.');
       return;
     }
-    if (bytes.length > INPUT_LIMIT) {
-      notify('Too long to send. The limit is ' + whole.format(INPUT_LIMIT) + ' characters.');
+    if (tooLong(bytes.length)) {
+      resetKeyboard();
       return;
     }
     jumpToLatest();
@@ -941,20 +947,16 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var shadow = encode(SENTINEL);
   var composing = false;
 
-  function resetKeyboard() {
-    kbd.value = SENTINEL;
-    shadow = encode(SENTINEL);
-    kbd.setSelectionRange(SENTINEL.length, SENTINEL.length);
+  function resetKeyboard(tail) {
+    kbd.value = SENTINEL + (tail || '');
+    shadow = encode(kbd.value);
+    kbd.setSelectionRange(kbd.value.length, kbd.value.length);
   }
 
   function focusKeyboard() {
     if (stopped()) return;
     kbd.focus({ preventScroll: true });
     kbd.setSelectionRange(kbd.value.length, kbd.value.length);
-  }
-
-  function settleKeyboard() {
-    if (kbd.value.length < SENTINEL.length || kbd.value.length > 64 || kbd.value.indexOf('\n') >= 0) resetKeyboard();
   }
 
   // Some mobile keyboards expose edits only through changes to the field.
@@ -967,7 +969,15 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     for (var i = same; i < shadow.length; i++) bytes.push(127);
     shadow = value;
     send(bytes.concat(value.slice(same)));
-    settleKeyboard();
+
+    // Keep the raw suffix so Backspace can remove skipped characters without
+    // sending a deletion for an earlier accepted byte.
+    var end = kbd.value.lastIndexOf('\n');
+    if (end >= 0 || kbd.value.length > SENTINEL.length + INPUT_LIMIT) {
+      resetKeyboard(kbd.value.slice(end + 1).slice(-INPUT_LIMIT));
+    } else if (kbd.value.length < SENTINEL.length) {
+      resetKeyboard();
+    }
   }
   kbd.addEventListener('input', syncKeyboard);
   kbd.addEventListener('compositionstart', function () { composing = true; });
@@ -995,14 +1005,15 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       if (event.key === 'PageDown') scroll.scrollTop += scroll.clientHeight * .9;
     }
   });
-  kbd.addEventListener('focus', resetKeyboard);
   kbd.addEventListener('click', function () { kbd.setSelectionRange(kbd.value.length, kbd.value.length); });
 
   document.addEventListener('paste', function (event) {
     if (!event.clipboardData) return;
     event.preventDefault();
-    send(encode(event.clipboardData.getData('text')));
-    resetKeyboard();
+    var text = event.clipboardData.getData('text');
+    if (tooLong(text.length)) return;
+    kbd.value += text;
+    syncKeyboard();
   });
   document.addEventListener('drop', function (event) { event.preventDefault(); });
   document.addEventListener('dragover', function (event) { event.preventDefault(); });
