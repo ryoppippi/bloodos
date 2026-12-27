@@ -1,0 +1,36 @@
+namespace kernel.app
+
+pub extern service Syscall {
+    fn call(op: u64, arg: u64, extra: u64) -> u64 = "user_call"
+}
+
+pub fn write_byte(byte: u8) -> bool needs { Syscall } {
+    Syscall.call(kernel.abi.WRITE, byte.to_u64(), 0) == 1
+}
+
+pub fn print(message: [u8]) -> bool needs { Syscall } {
+    for byte in message {
+        if !write_byte(byte) { return false }
+    }
+    true
+}
+
+pub fn read_byte() -> Option<u8> needs { Syscall } {
+    let value = Syscall.call(kernel.abi.READ, 0, 0)
+    if value == 256 { return .None }
+    .Some(value.to_u8())
+}
+
+pub fn uptime_ms() -> u64 needs { Syscall } {
+    Syscall.call(kernel.abi.UPTIME_MS, 0, 0)
+}
+
+pub fn yield_now() needs { Syscall } {
+    let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
+}
+
+@c_fn("app_main", signal_safe: true)
+pub fn start() needs { Syscall } {
+    let status: u8 = app()
+    let _ = Syscall.call(kernel.abi.EXIT, status.to_u64(), 0)
+}

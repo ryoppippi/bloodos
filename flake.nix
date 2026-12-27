@@ -53,6 +53,7 @@
         ./user.S
         ./runtime.S
         ./build.sh
+        ./sdk/compile.sh
         ./kernel.ld
         ./user.ld
         ./package.blood

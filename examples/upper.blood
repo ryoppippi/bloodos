@@ -1,0 +1,8 @@
+pub fn app() -> u8 needs { Syscall } {
+    while true {
+        let .Some(byte) = read_byte() else { return 0 }
+        let upper = if byte >= 97 && byte <= 122 { byte - 32 } else { byte }
+        if !write_byte(upper) { return 1 }
+    }
+    0
+}

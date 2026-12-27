@@ -1,0 +1,3 @@
+pub fn app() -> u8 needs { Syscall } {
+    if print("Hello, BloodOS!\n") { 0 } else { 1 }
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "kernel"
+    src: "src"
+    ffi: Ffi { symbols: ["app_main", "user_call"] }
+}
