@@ -67,16 +67,23 @@ async function run() {
     await page.locator('#preset').selectOption('hello')
     const source = page.locator('#source')
     const launch = page.locator('#launch')
+    async function compile(expectedStatus) {
+      const [response] = await Promise.all([
+        page.waitForResponse(url + 'compile', { timeout: 55000 }),
+        launch.click(),
+      ])
+      assert.equal(response.status(), expectedStatus)
+    }
     await source.fill('pub fn app() -> u8 needs { Output } { let _ = read_byte(); 0 }')
-    await launch.click()
+    await compile(422)
     await page.locator('#diagnostic').getByText(/service_wiring/).waitFor()
     assert.ok(await page.locator('#studio').isVisible())
     assert.doesNotMatch(await page.locator('#log').innerText(), /read_byte/)
     await source.fill('pub fn app() -> u8 needs { Output } {\n    let _ = print("Hello from a new ELF!\\n")\n    0\n}\n')
     assert.equal(await launch.textContent(), 'Compile & run')
     await page.screenshot({ path: 'build/compiler.png' })
-    await launch.click()
-    await page.locator('#log').getByText('Hello from a new ELF!', { exact: true }).waitFor({ timeout: 55000 })
+    await compile(200)
+    await page.locator('#log').getByText('Hello from a new ELF!', { exact: true }).waitFor()
     await page.locator('#lab-open').click()
     const download = page.waitForEvent('download')
     await page.locator('#save-elf').click()
