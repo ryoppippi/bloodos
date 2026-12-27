@@ -4,7 +4,7 @@
 nix run .#verify
 ```
 
-The [runner](../test/verify.sh) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Once the toolchain and package are cached, this needs no guest or external prover.
+The [runner](../test/verify.nu) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
 
 To run a single proof in the development shell, use `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. To run the full set of models use `blood test --engine vm --tag verify`.
 
@@ -116,7 +116,7 @@ build and `nix flake check` use Blood without requiring Lean.
 - [Pipes](../proof/Pipes.lean) proves FIFO order and bounded arithmetic for
   arbitrary contents of a valid ring, including refilling a freed slot.
 
-The [check](../proof/check.sh) rejects warnings and unexpected axioms. It
+The [check](../proof/check.nu) rejects warnings and unexpected axioms. It
 [generates Blood tests](../proof/Conformance.lean) from the Lean definitions
 and runs them on both engines in a temporary copy, including descriptor
 comparisons for every pool frame. These examples can reveal drift. The

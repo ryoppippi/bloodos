@@ -107,7 +107,6 @@
             pkgs.stdenv.cc
           ];
           developmentTools = guestTools ++ [
-            pkgs.jq
             pkgs.nodejs_24
           ];
           image = pkgs.runCommand "bloodos-image" { nativeBuildInputs = tools; } ''
@@ -266,10 +265,6 @@
           verify = pkgs.writeShellApplication {
             name = "bloodos-verify";
             runtimeInputs = tools ++ [
-              pkgs.jq
-              pkgs.gnugrep
-              pkgs.gnused
-              pkgs.diffutils
               pkgs.stdenv.cc
             ];
             text = ''
@@ -282,10 +277,10 @@
               chmod u+w sdk src
               cp ${sdk}/sdk/{api.blood,package.blood} sdk/
               mkdir test
-              cp ${./test/verify.sh} test/verify.sh
-              cp ${./test/contracts.sh} test/contracts.sh
-              cp ${./test/sdk-contracts.sh} test/sdk-contracts.sh
-              sh test/verify.sh
+              cp ${./test/verify.nu} test/verify.nu
+              cp ${./test/contracts.nu} test/contracts.nu
+              cp ${./test/sdk-contracts.nu} test/sdk-contracts.nu
+              nu --no-config-file test/verify.nu
             '';
           };
           launch = pkgs.writeShellApplication {
@@ -321,7 +316,7 @@
                   ${guestSetup}
                   cp -R ${guest}/. .
                   cp -R ${./proof} proof
-                  sh proof/check.sh
+                  nu --no-config-file proof/check.nu
                   touch "$out"
                 '';
           };
