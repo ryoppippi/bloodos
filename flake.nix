@@ -56,6 +56,7 @@
         ./kernel.ld
         ./user.ld
         ./package.blood
+        ./package.lock
         ./blood-lint.json
       ];
       setup = ''
@@ -68,8 +69,23 @@
       outputs = eachSystem (
         system:
         let
-          pkgs = nixpkgs.legacyPackages.${system};
-          blood = blood-nix.packages.${system}.blood.override { inherit sources; };
+          pkgs = nixpkgs.legacyPackages.${system}.extend blood-nix.overlays.default;
+          blood = pkgs.blood.override { inherit sources; };
+          deps = (pkgs.fetchBloodDeps.override { inherit blood; }) {
+            pname = "bloodos";
+            version = sources.version;
+            src = source [
+              ./package.blood
+              ./package.lock
+            ];
+            hash = "sha256-1E2/Vd8j0gfSMB9qIvi2M+8BcGMmX9zJRN7aEucDCho=";
+          };
+          guestSetup = setup + ''
+            # Blood checks that the cache belongs to the current build user.
+            export BLOOD_PKG_CACHE="$TMPDIR/packages" BLOOD_OFFLINE=1
+            cp -R ${deps} "$BLOOD_PKG_CACHE"
+            chmod -R u+w "$BLOOD_PKG_CACHE"
+          '';
           llvm = pkgs.llvmPackages_21;
           rust = (rust-overlay.lib.mkRustBin { } pkgs).stable."1.100.1".minimal.override {
             targets = [
@@ -93,7 +109,7 @@
             pkgs.nodejs_24
           ];
           image = pkgs.runCommand "bloodos-image" { nativeBuildInputs = tools; } ''
-            ${setup}
+            ${guestSetup}
             cp -R ${guest}/. .
             sh build.sh
             mkdir -p "$out"
@@ -183,7 +199,7 @@
                 cp build/exceptions.log "$out/"
               '';
           checks.guest = pkgs.runCommand "bloodos-tests" { nativeBuildInputs = guestTools; } ''
-            ${setup}
+            ${guestSetup}
             cp -R ${guest}/. .
             blood check
             blood lint

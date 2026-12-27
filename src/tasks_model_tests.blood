@@ -1,0 +1,90 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct Population {
+    live: u64 = 0x7e
+    next: u64 = 7
+    free: u64 = 22
+    accepted: bool = false
+}
+
+@derive(Copy)
+priv struct Lifecycle {}
+
+impl verify.Model<Population, u64> for Lifecycle {
+    fn init(_m: Self, mut out: Vec<Population>) {
+        out.push(Population {})
+    }
+
+    fn actions(_m: Self, s: Population, mut out: Vec<u64>) {
+        if s.next <= 9 { out.push(0) }
+        out.push(1)
+        out.push(2)
+        for pid in 7..s.next { out.push(pid) }
+    }
+
+    fn step(_m: Self, s: Population, target: u64) -> Option<Population> {
+        let next = s
+        next.accepted = false
+        if target == 0 && s.live.popcount() < 8 {
+            next.live |= 1u64 << s.next
+            next.next += 1
+            next.free -= 7
+            next.accepted = true
+        }
+        if target > 2 && (s.live & (1u64 << target)) != 0 {
+            next.live ^= 1u64 << target
+            next.free += 7
+            next.accepted = true
+        }
+        .Some(next)
+    }
+}
+
+impl verify.Named<u64> for Lifecycle {
+    fn action_name(_m: Self, target: u64) -> str {
+        if target == 0 { "claim" } else { "reap $target" }
+    }
+}
+
+priv struct TaskTable {
+    state: System = System {}
+    accepted: bool = false
+}
+
+impl verify.Sut<Population, u64> for TaskTable {
+    fn reset(mut table: Self) {
+        table.state = System {}
+        table.accepted = false
+        for i in 0..6u64 { let _ = claim(mut table.state, i + 1) }
+    }
+
+    fn apply(mut table: Self, target: u64) fails { verify.Refused } {
+        table.accepted = if target == 0 {
+            claim(mut table.state, kernel.abi.PRIMES) != 0
+        } else {
+            reap(mut table.state, target, 0)
+        }
+    }
+
+    fn observe(table: Self) -> Population {
+        let live = 0u64
+        for task in table.state.tasks {
+            if task.pid != 0 { live |= 1u64 << task.pid }
+        }
+        Population {
+            live
+            next: table.state.next_pid
+            free: free_pages(table.state.frames)
+            accepted: table.accepted
+        }
+    }
+}
+
+test "claim and reap agree with a set of live PIDs and a page budget" {
+    let spec = verify.spec<Lifecycle, Population, u64>(Lifecycle {})
+    let graph = spec.explore(.{ max_states: .Some(40) })
+    let table = TaskTable {}
+    spec.conform(graph, mut table, .{})
+    assert graph.states_len() == 25
+}

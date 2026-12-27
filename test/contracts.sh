@@ -3,7 +3,7 @@ set -eu
 
 project=$(mktemp -d)
 trap 'rm -rf "$project"' EXIT
-cp -R src package.blood blood-lint.json "$project/"
+cp -R src package.blood package.lock blood-lint.json "$project/"
 cd "$project"
 chmod u+w src
 blood check

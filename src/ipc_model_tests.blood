@@ -1,0 +1,124 @@
+namespace kernel
+
+@derive(Copy)
+priv enum MailAction { Post, Read, Replace, Stale }
+
+@derive(Copy, Eq, Hash)
+priv struct Stream {
+    pid: u64 = 3
+    sent: u64 = 0
+    taken: u64 = 0
+    result: u64 = 0
+    pending: u64 = 0
+}
+
+@derive(Copy)
+priv struct Delivery {}
+
+impl verify.Model<Stream, MailAction> for Delivery {
+    fn init(_m: Self, mut out: Vec<Stream>) {
+        out.push(Stream {})
+    }
+
+    fn actions(_m: Self, s: Stream, mut out: Vec<MailAction>) {
+        if s.sent < 5 { out.push(.Post) }
+        out.push(.Read)
+        if s.pid == 3 { out.push(.Replace) } else { out.push(.Stale) }
+    }
+
+    fn step(_m: Self, s: Stream, a: MailAction) -> Option<Stream> {
+        let next = s
+        next.result = 0
+        match a {
+            .Post => {
+                if s.sent - s.taken < 4 {
+                    next.sent += 1
+                    next.pending += 1
+                    next.result = 1
+                }
+            }
+            .Read => {
+                if s.taken < s.sent {
+                    next.taken += 1
+                    next.pending -= 1
+                    next.result = (1u64 << 32) + next.taken
+                }
+            }
+            .Replace => return .Some(Stream { pid: 4 })
+            .Stale => {}
+        }
+        .Some(next)
+    }
+}
+
+impl verify.Named<MailAction> for Delivery {
+    fn action_name(_m: Self, a: MailAction) -> str {
+        match a {
+            .Post => "send"
+            .Read => "receive"
+            .Replace => "replace worker"
+            .Stale => "send to retired PID"
+        }
+    }
+}
+
+priv struct Endpoint {
+    state: System = System {}
+    sent: u64 = 0
+    taken: u64 = 0
+    result: u64 = 0
+}
+
+impl verify.Sut<Stream, MailAction> for Endpoint {
+    fn reset(mut e: Self) {
+        e.state = System {}
+        e.sent = 0
+        e.taken = 0
+        e.result = 0
+        for i in 0..3u64 { let _ = claim(mut e.state, i + 1) }
+    }
+
+    fn apply(mut e: Self, a: MailAction) fails { verify.Refused } {
+        e.result = 0
+        match a {
+            .Post => {
+                let pid = e.state.tasks[2].pid
+                if send(mut e.state, 0, pid, e.sent + 1) {
+                    e.sent += 1
+                    e.result = 1
+                }
+            }
+            .Read => {
+                e.result = receive(mut e.state.tasks[2], false)
+                if e.result != 0 { e.taken += 1 }
+            }
+            .Replace => {
+                if !reap(mut e.state, 3, 0) { fail verify.Refused {} }
+                if claim(mut e.state, kernel.abi.PRIMES) != 4 { fail verify.Refused {} }
+                e.sent = 0
+                e.taken = 0
+            }
+            .Stale => {
+                if send(mut e.state, 0, 3, 99) { e.result = 1 }
+            }
+        }
+    }
+
+    fn observe(e: Self) -> Stream {
+        Stream {
+            pid: e.state.tasks[2].pid
+            sent: e.sent
+            taken: e.taken
+            result: e.result
+            pending: e.state.tasks[2].messages.size
+        }
+    }
+}
+
+test "numbered packets arrive in order and never cross a worker replacement" {
+    let spec = verify.spec<Delivery, Stream, MailAction>(Delivery {})
+    let graph = spec.explore(.{ max_states: .Some(128) })
+    let endpoint = Endpoint {}
+    spec.conform(graph, mut endpoint, .{})
+    assert graph.states_len() == 83
+}

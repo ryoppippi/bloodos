@@ -1,0 +1,55 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct Rotation {
+    cursor: u64 = 0
+    missed: u64 = 0
+}
+
+@derive(Copy)
+priv struct RoundRobin { reset_cursor: bool = false }
+
+impl verify.Model<Rotation, bool> for RoundRobin {
+    fn init(_m: Self, mut out: Vec<Rotation>) {
+        out.push(Rotation {})
+    }
+
+    fn actions(_m: Self, _s: Rotation, mut out: Vec<bool>) {
+        out.push(true)
+        out.push(false)
+    }
+
+    fn step(m: Self, s: Rotation, input: bool) -> Option<Rotation> {
+        if s.missed >= 3 { return .None }
+        let state = System {}
+        state.tasks[0].pid = 1
+        if !input { state.tasks[0].wait = .Input }
+        state.tasks[1].pid = 2
+        state.tasks[1].wait = .Message
+        state.tasks[2].pid = 3
+        state.tasks[7].pid = 4
+        let .Some(slot) = choose(state, s.cursor) else { return .Some(Rotation { missed: 3 }) }
+        if !(slot == 2 || slot == 7 || (slot == 0 && input)) {
+            return .Some(Rotation { missed: 3 })
+        }
+        .Some(Rotation {
+            cursor: if m.reset_cursor { 0 } else { slot + 1 }
+            missed: if slot == 7 { 0 } else { s.missed + 1 }
+        })
+    }
+
+    fn check(_m: Self, s: Rotation, mut broken: Vec<verify.FailureId>) {
+        if s.missed >= 3 {
+            broken.push(verify.FailureId.invariant("dispatch", .Custom("worker missed three turns or invalid selection")))
+        }
+    }
+}
+
+test "a worker runs within three dispatches under any input sequence" {
+    let spec = verify.spec<RoundRobin, Rotation, bool>(RoundRobin {})
+    let graph = spec.explore(.{ max_states: .Some(16) })
+    assert graph.states_len() == 5
+    let mutant = verify.spec<RoundRobin, Rotation, bool>(RoundRobin { reset_cursor: true })
+    let result = mutant.try_explore(.{ max_states: .Some(16) })
+    verify.breaks("restart at slot zero", result.verdict, .{}).assert_caught()
+}
