@@ -17,15 +17,53 @@ priv fn echo() needs { Syscall } {
     }
 }
 
+priv fn command(line: [u8]) -> bool needs { Syscall } {
+    if line.eq("halt") { return false }
+    if line.eq("help") {
+        write("help  echo TEXT  ipc  halt\n")
+    } else if line.eq("echo") {
+        write("\n")
+    } else if line.len() >= 5 && line[..5].eq("echo ") {
+        write(line[5..])
+        write("\n")
+    } else if line.eq("ipc") {
+        let ok = Syscall.call(kernel.abi.SEND, 2, 42)
+        if ok == 1 && Syscall.call(kernel.abi.RECEIVE, 0, 0) == 0x20000002a {
+            write("IPC round trip OK\n")
+        } else { write("No reply\n") }
+    } else if line.len() != 0 { write("Unknown command. Try help.\n") }
+    true
+}
+
+priv fn shell() needs { Syscall } {
+    let line = Line {}
+    write("BloodOS | Type help for commands.\nblood> ")
+    while true {
+        let byte = Syscall.call(kernel.abi.READ, 0, 0).to_u8()
+        match feed(mut line, byte) {
+            .Echo => {
+                let _ = Syscall.call(kernel.abi.WRITE, byte.to_u64(), 0)
+                continue
+            }
+            .Erase => { write("\x08 \x08"); continue }
+            .Ignore => continue
+            .Cancel => write("^C\n")
+            .End => { write("\n"); return }
+            .Overflow => write("\nLine too long. Limit is 96 bytes.\n")
+            .Enter => {
+                write("\n")
+                if !command(line.bytes[..line.used]) { return }
+            }
+        }
+        clear(mut line)
+        write("blood> ")
+    }
+}
+
 @c_fn("user_main", signal_safe: true)
 pub fn start() needs { Syscall } {
     if Syscall.call(kernel.abi.KIND, 0, 0) == kernel.abi.ECHO { echo() }
-    write("Hello from EL0!\n")
     let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
-    let ok = Syscall.call(kernel.abi.SEND, 2, 42)
-    if ok == 1 && Syscall.call(kernel.abi.RECEIVE, 0, 0) == 0x20000002a {
-        write("IPC round trip OK\n")
-        let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
-    }
-    let _ = Syscall.call(kernel.abi.EXIT, 1, 0)
+    shell()
+    let _ = Syscall.call(kernel.abi.EXIT, 0, 0)
 }

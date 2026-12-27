@@ -1,0 +1,42 @@
+namespace kernel.user
+
+priv struct Line {
+    bytes: [u8; 96] = [0; 96]
+    used: u64 = 0
+    overflow: bool = false
+    cr: bool = false
+}
+
+@derive(Copy)
+priv enum Edit { Echo, Ignore, Erase, Enter, Overflow, Cancel, End }
+
+priv fn clear(mut line: Line) {
+    line.used = 0
+    line.overflow = false
+}
+
+priv fn feed(mut line: Line, byte: u8) -> Edit {
+    let paired = line.cr && byte == '\n'
+    line.cr = byte == '\r'
+    if paired { return .Ignore }
+    if byte == 3 { return .Cancel }
+    if byte == 4 && line.used == 0 { return .End }
+    if byte == '\r' || byte == '\n' {
+        if line.overflow { return .Overflow }
+        return .Enter
+    }
+    if line.overflow { return .Ignore }
+    if byte == 8 || byte == 127 {
+        if line.used == 0 { return .Ignore }
+        line.used -= 1
+        return .Erase
+    }
+    if byte < 32 || byte > 126 { return .Ignore }
+    if line.used == line.bytes.len() {
+        line.overflow = true
+        return .Ignore
+    }
+    line.bytes[line.used] = byte
+    line.used += 1
+    .Echo
+}

@@ -1,0 +1,27 @@
+namespace kernel.user
+
+test "editing a command removes the last byte and treats CRLF as one ending" {
+    let line = Line {}
+    let keys: [u8] = "helt"
+    for byte in keys { assert feed(mut line, byte) is .Echo }
+    assert feed(mut line, 127) is .Erase
+    assert feed(mut line, 'p') is .Echo
+    assert feed(mut line, '\r') is .Enter
+    assert line.bytes[..line.used].eq("help")
+    clear(mut line)
+    assert feed(mut line, '\n') is .Ignore
+    assert feed(mut line, '\n') is .Enter
+}
+
+test "an oversized command is discarded completely, including a valid prefix" {
+    let line = Line {}
+    for _ in 0..line.bytes.len() { assert feed(mut line, 'a') is .Echo }
+    assert feed(mut line, 'b') is .Ignore
+    assert feed(mut line, 8) is .Ignore
+    assert feed(mut line, '\n') is .Overflow
+    clear(mut line)
+    assert feed(mut line, 8) is .Ignore
+    assert feed(mut line, 'a') is .Echo
+    assert feed(mut line, 8) is .Erase
+    assert line.used == 0
+}
