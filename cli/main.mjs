@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { serviceMask } from '../web/boot.mjs'
 import { demo, runApp, runShell } from './board.mjs'
 import { compile, programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
@@ -18,6 +19,9 @@ const usage = `BloodOS • one ARM64 guest, two machines
   bloodos serve [app] [--port N]  serve requests on 127.0.0.1 via fresh Wasm guests
   bloodos build file.blood -o FILE.elf
   bloodos run [--wasm] app        compile if needed, run and return its exit code
+
+On run, shell or serve use --allow Input,Output,Clock,Schedule to select
+app services. Omit it to grant all four, or use --allow none to refuse all.
 
 An app is a .blood source or a static BloodOS .elf. Pipe up to 4096 bytes
 into run. Input from a terminal is empty. Type halt to leave the shell.`
@@ -38,14 +42,14 @@ function terminal(text) {
   return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '?')
 }
 
-async function shell(file, { restore, save, wasm }) {
+async function shell(file, { restore, save, wasm, allow }) {
   if (save !== undefined && (!save || lstatSync(save, { throwIfNoEntry: false }))) {
     throw new Error('Choose a new snapshot path. The destination is empty or already exists.')
   }
   const files = restore === undefined ? undefined : readBounded(restore, 8192)
   if (files?.length === 0) throw new Error('Snapshot is empty')
   const program = file === undefined ? undefined : await programFrom(file)
-  const data = await runShell({ program, files, save: save !== undefined }, wasm)
+  const data = await runShell({ program, files, allow, save: save !== undefined }, wasm)
   if (save !== undefined) writeFileSync(save, data, { flag: 'wx', mode: 0o600 })
 }
 
@@ -65,6 +69,7 @@ async function main() {
       help: { type: 'boolean', short: 'h' },
       output: { type: 'string', short: 'o' },
       wasm: { type: 'boolean' },
+      allow: { type: 'string', multiple: true },
       port: { type: 'string' },
       save: { type: 'string' },
       restore: { type: 'string' },
@@ -76,6 +81,12 @@ async function main() {
       (values.port !== undefined && command !== 'serve' && command !== 'lab') ||
       (command !== 'shell' && (values.save !== undefined || values.restore !== undefined)) ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)
+  if (values.allow !== undefined) {
+    if (!['shell', 'serve', 'run'].includes(command)) throw new Error(usage)
+    if (values.allow.length !== 1) throw new Error('Specify --allow only once')
+    values.allow = values.allow[0] === 'none' ? [] : values.allow[0].split(',')
+    serviceMask(values.allow)
+  }
   if (command === 'demo') {
     if (file !== undefined) throw new Error(usage)
     const bytes = await demo()
@@ -97,14 +108,14 @@ async function main() {
   if (command === 'serve') {
     const program = await programFrom(file ?? join(import.meta.dirname, '../build/http.elf'))
     return listen(createHttpBridge(async input => {
-      const result = await runApp(program, input, true)
+      const result = await runApp(program, input, true, values.allow)
       if (result.status !== 0) throw new Error('Guest HTTP application failed')
       return result.output
     }), values.port)
   }
   if (command !== 'run') throw new Error(usage)
   const input = await standardInput()
-  const { status, output } = await runApp(await programFrom(file), input, values.wasm)
+  const { status, output } = await runApp(await programFrom(file), input, values.wasm, values.allow)
   process.stdout.write(process.stdout.isTTY ? terminal(output.toString()) : output)
   process.exitCode = status
 }

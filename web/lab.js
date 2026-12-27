@@ -142,7 +142,8 @@ function installLab(examples) {
     try {
       status('Preparing the guest…')
       const program = await binary()
-      const image = { name: imported ? imported.name : selected + '.elf', program, input: input(), live: true }
+      const allow = Array.from($('grants').querySelectorAll('input:checked'), box => box.value)
+      const image = { name: imported ? imported.name : selected + '.elf', program, input: input(), live: true, allow }
       const files = ram.value === 'restore' ? await readFile(restore.files[0], 8192) :
         ram.value === 'keep' ? await readSnapshot() : undefined
       status('Checking the boot record in BloodOS…')

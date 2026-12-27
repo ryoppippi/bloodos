@@ -378,6 +378,13 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       </div>
       <textarea id="stdin" aria-label="Standard input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Optional input for read_byte()"></textarea>
       <div id="stdin-size">0 / 4,096 bytes</div>
+      <fieldset id="grants">
+        <legend class="lab-label">Allowed services</legend>
+        <label><input type="checkbox" value="Input" checked> Input</label>
+        <label><input type="checkbox" value="Output" checked> Output</label>
+        <label><input type="checkbox" value="Clock" checked> Clock</label>
+        <label><input type="checkbox" value="Schedule" checked> Schedule</label>
+      </fieldset>
       <div class="lab-files">
         <span class="lab-label">RAM files</span>
         <select id="ram-mode" aria-label="RAM files at boot">

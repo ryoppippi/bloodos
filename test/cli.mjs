@@ -103,3 +103,21 @@ test('Wasm saves files for QEMU and resumes QEMU snapshots with an attached app'
     rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+test('the caller can withhold a service independently of the source effects', () => {
+  for (const mode of [[], ['--wasm']]) {
+    const run = ['run', ...mode, '--allow']
+    const ok = invoke([...run, 'Output', 'build/hello.elf'])
+    assert.equal(ok.stdout.toString(), 'Hello, BloodOS!\n')
+    const denied = invoke([...run, 'Output', 'build/upper.elf'], 'unavailable', undefined, 1)
+    assert.equal(denied.stdout.length, 0)
+    assert.match(denied.stderr.toString(), /Input denied/)
+    assert.equal(invoke([...run, 'Input,Output', 'build/upper.elf'], 'yes').stdout.toString(), 'YES')
+    const text = invoke(['shell', ...mode, 'build/hello.elf', '--allow', 'none'], 'app\nhalt\n')
+    assert.match(text.stdout.toString(), /Output denied\./)
+  }
+  const fail = args => invoke(args, '', undefined, 1).stderr.toString()
+  assert.match(fail(['run', '--allow', 'Output,wildcard', 'build/hello.elf']), /Expected each/)
+  assert.match(fail(['demo', '--allow', 'Input']), /bloodos demo/)
+  assert.match(fail(['shell', '--allow', 'Input', '--allow', 'Output', 'build/upper.elf']), /once/)
+})

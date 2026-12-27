@@ -157,8 +157,8 @@ function emulate(record, keys = []) {
   throw new Error('Virtual CPU instruction limit reached')
 }
 
-export async function runApp(program, input, wasm) {
-  const record = bootRecord({ program, input, batch: true })
+export async function runApp(program, input, wasm, allow) {
+  const record = bootRecord({ program, input, batch: true, allow })
   const bytes = wasm ? emulate(record) : await withBoot(record, qemu)
   let result
   const frames = serialReader(() => {}, (tag, payload) => {
@@ -172,9 +172,13 @@ export async function runApp(program, input, wasm) {
   if (!result || bytes.subarray(-6).toString() !== '\nPASS\n') throw new Error('Guest did not shut down cleanly')
   const status = result.readUInt16BE()
   if (status > 255) {
-    const messages = ['Invalid application ELF', 'Insufficient memory or task slots',
-      'Application time limit reached', 'Application fault', 'Output exceeds 4096 bytes', 'No application loaded']
-    throw new Error(messages[status - 256] ?? 'Guest error ' + status)
+    const messages = {
+      256: 'Invalid application ELF', 257: 'Insufficient memory or task slots',
+      258: 'Application time limit reached', 259: 'Application fault',
+      260: 'Output exceeds 4096 bytes', 261: 'No application loaded',
+      267: 'Input denied', 268: 'Output denied', 269: 'Clock denied', 270: 'Schedule denied',
+    }
+    throw new Error(messages[status] ?? 'Guest error ' + status)
   }
   return { status, output: result.subarray(2) }
 }

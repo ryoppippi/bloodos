@@ -211,6 +211,13 @@ async function run() {
     await studio.locator('#launch').click()
     await output('LOCAL ELF')
     await state('idle')
+    await page.locator('#lab-open').click()
+    await studio.getByLabel('Input', { exact: true }).uncheck()
+    await studio.locator('#launch').click()
+    await output('Input denied.')
+    await enter('echo keep working | upper')
+    await output('KEEP WORKING')
+    await state('idle')
 
     const touch = await boot(await browser.newContext({
       offline: true, isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 },
