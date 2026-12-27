@@ -191,6 +191,29 @@ for (const [board, args] of [
   })
 }
 
+test('a failed terminal read stops twins and restores the terminal on both boards', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloodos-read-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'qemu-system-aarch64'), '#!' + process.execPath + '\nprocess.stdin.resume()\n', { mode: 0o700 })
+  const terminal = `
+    process.stdin.isTTY = true
+    process.stdin.setRawMode = enabled => {
+      if (!enabled) return console.error('restored')
+      queueMicrotask(() => process.stdin.emit('error', Object.assign(new Error('lost terminal'), { code: 'EIO' })))
+    }
+  `
+  for (const mode of [[], ['--wasm']]) {
+    const args = ['--import', 'data:text/javascript,' + encodeURIComponent(terminal), cli, 'twins', ...mode]
+    const run = spawnSync(process.execPath, args, {
+      input: '', env: { ...process.env, TMPDIR: dir, PATH: dir + ':' + process.env.PATH }, timeout: commandTimeout,
+    })
+    assert.ifError(run.error)
+    assert.equal(run.status, 1)
+    assert.match(run.stderr.toString(), /restored\nbloodos: lost terminal\n$/)
+    assert.deepEqual(readdirSync(dir), ['qemu-system-aarch64'])
+  }
+})
+
 test('a clean save survives a disconnect during terminal restoration', t => {
   const dir = mkdtempSync(join(tmpdir(), 'bloodos-tty-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

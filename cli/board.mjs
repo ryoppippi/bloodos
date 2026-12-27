@@ -64,9 +64,15 @@ function restoreInput(stdin, raw) {
 async function interactiveQemu(start, write, flush, initial) {
   const { stdin } = process
   const raw = stdin.isRaw
-  const { child } = start({
+  const { child, stop } = start({
     stdio: [stdin.isTTY && !initial ? 'inherit' : 'pipe', 'pipe', 'inherit'],
   })
+  let failure
+  const fail = error => {
+    if (failure) return
+    failure = error
+    stop()
+  }
   const finish = () => child.stdin.end(eof)
   async function forward() {
     for await (const chunk of child.stdout) {
@@ -76,21 +82,23 @@ async function interactiveQemu(start, write, flush, initial) {
   }
   if (child.stdin) {
     child.stdin.on('error', error => {
-      if (error.code !== 'EPIPE') child.kill()
+      if (error.code !== 'EPIPE') fail(error)
     })
     if (initial) child.stdin.write(initial)
   }
   try {
     if (child.stdin) {
+      stdin.on('error', fail)
       if (stdin.isTTY) stdin.setRawMode(true)
       stdin.once('end', finish)
       stdin.pipe(child.stdin, { end: false })
     }
     const [[code]] = await Promise.all([once(child, 'close'), forward()])
+    if (failure) throw failure
     if (code !== 0) throw new Error('QEMU stopped unexpectedly')
   } finally {
     if (child.stdin) {
-      stdin.off('end', finish)
+      stdin.off('end', finish).off('error', fail)
       stdin.unpipe(child.stdin)
       if (stdin.isTTY) restoreInput(stdin, raw)
       else stdin.pause()
