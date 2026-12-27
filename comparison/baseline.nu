@@ -44,5 +44,6 @@ def main [old: path, first: path] {
     print (^clang --version | lines | first)
     print (^qemu-system-aarch64 --version | lines | first)
 
-    ^rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -D warnings -O -C strip=symbols ($old | path join machine lib.rs) -o ($old | path join machine.wasm)
+    cd $old
+    ^rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -D warnings -O -C strip=symbols machine/lib.rs -o machine.wasm
 }
