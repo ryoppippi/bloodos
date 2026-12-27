@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { Script } from 'node:vm'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 
@@ -28,6 +29,9 @@ function checkImages(directory, release) {
     const text = read(file).toString()
     assert.ok(text.includes('MIT License') && html.includes(text), 'Missing notice from ' + file)
   }
+  const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)]
+  assert.equal(scripts.length, 2)
+  for (const [, code] of scripts) new Script(code)
   const images = {
     'kernel.elf': html.match(/var KERNEL_IMAGE = '([^']+)'/)[1],
     'frontend.wasm': html.match(/var FRONTEND_IMAGE = '([^']+)'/)[1],

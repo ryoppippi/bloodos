@@ -48,7 +48,8 @@ priv fn build_app(source: str, output: str) needs { std.sys.Fs, std.sys.Process,
     let path = std.sys.Env.var("PATH").unwrap_or("")
     let target = Project {
         dir: app.clone()
-        environment: .Some(["PATH=$path", "HOME=$project", "TMPDIR=$project", "BLOOD_DB=$project/db", "BLOOD_OFFLINE=1"])
+        environment: .Some(["PATH=$path", "HOME=$project", "TMPDIR=$project", "BLOOD_DB=$project/db",
+            "BLOOD_OFFLINE=1", "BLOOD_JOBS=2", "BLOOD_THREADS=2"])
     }
     compile(target, .{ build: "$app/build", name: "app", entry: "kernel.app.start" })?
     let header = abi_header(std.sys.Fs.read_text("guest/src/abi.blood")?)?

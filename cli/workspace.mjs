@@ -28,7 +28,7 @@ export async function withWorkspace(prefix, run) {
 
   function start([command, ...args], options = {}) {
     if (closed || cleaning) throw new Error('Workspace is already in use')
-    const child = spawn(command, args, { ...options, cwd: dir })
+    const child = spawn(command, args, { cwd: dir, ...options })
     streams = child.stdio
     closed = new Promise(resolve => child.once('close', resolve))
     stop = () => {

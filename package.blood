@@ -1,12 +1,6 @@
 Package {
-    name: "kernel"
-    src: "src"
-    ffi: Ffi {
-        symbols: [
-            "kernel_main", "mmio_read", "mmio_write", "timer_hz", "timer_now", "idle", "fault_address", "timer_stop", "run_task",
-            "read_block", "copy_block", "zero_page", "table_entry", "writable_start", "enable_mmu", "activate_root",
-            "user_main", "user_call"
-        ]
-    }
-    test_deps: [Dep { name: "verify", source: .Blood }]
+    name: "bloodos"
+    src: "tools"
+    entry: "bloodos.main"
+    caps: [.Env, .Fs, .Stdio, .Process]
 }

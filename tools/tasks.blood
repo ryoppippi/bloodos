@@ -1,0 +1,127 @@
+namespace bloodos
+
+priv fn changed(path: str, since: i64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let info = std.sys.Fs.stat(path)?
+    if info.modified.ns > since { return true }
+    if info.kind == .Dir {
+        for entry in std.sys.Fs.list(path)? {
+            if changed("$path/${entry.name}", since)? { return true }
+        }
+    }
+    false
+}
+
+priv fn stale(target: str, sources: [str]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(target)? { return true }
+    let since = std.sys.Fs.stat(target)?.modified.ns
+    for source in sources {
+        if changed(source, since)? { return true }
+    }
+    false
+}
+
+@derive(Copy)
+priv enum Action { Build, Launch, Demo, Serve, Page, Compare }
+
+priv fn prepare(action: Action) needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let force = action is .Build
+    let page = force || action is .Page
+    if force || stale("build/kernel.elf", ["guest/src", "guest/package.blood", "guest/package.lock", "boot.S",
+        "runtime.S", "user.S", "kernel.ld", "user.ld", "tools/build.blood"])? {
+        image()?
+    }
+    for name in ["machine", "frontend"] {
+        if force || stale("build/$name.wasm", ["$name/src", "$name/package.blood", "tools/build.blood"])? {
+            wasm(name)?
+        }
+    }
+    for name in examples() {
+        let needed = match action {
+            .Launch => false
+            .Serve => name == "http"
+            .Demo => name == "mandelbrot"
+            _ => true
+        }
+        if !needed { continue }
+        let source = "examples/$name.blood"
+        let output = "build/$name.elf"
+        if force || stale(output, [source.clone(), "guest/src/abi.blood", "runtime.S", "sdk",
+            "tools/sdk.blood", "tools/build.blood"])? {
+            build_app(source, output)?
+        }
+    }
+    if page { pack()? }
+}
+
+priv fn node(args: [str]) -> u8 needs { std.sys.Process } fails { std.sys.IoError } {
+    let path = std.sys.Process.self_path()?
+    let cmd = command("", ["env", "BLOODOS_BUILDER=$path", "node"])
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    execute(cmd)?
+}
+
+priv fn check_package(project: str, skip_models: bool) needs { std.sys.Process } fails { std.sys.IoError, Problem } {
+    run_at(project, ["blood", "check"])?
+    run_at(project, ["blood", "lint"])?
+    for engine in ["vm", "native"] {
+        let args: Vec<str> = ["blood", "test", "--engine", engine.clone()]
+        if skip_models {
+            args.push("--skip-tag")
+            args.push("verify")
+        }
+        run_at(project, args)?
+    }
+}
+
+priv fn test_project() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    check_package(".", false)?
+    check_package("guest", true)?
+    prepare(.Page)?
+    test_qemu()?
+    test_machine()?
+    let result = node(["--test", "test/cli.mjs", "test/http-app.mjs", "test/lab.mjs", "test/http-bridge.mjs"])?
+    if result != 0 { fail Problem { message: "Host integration tests failed" } }
+    verify_models()?
+}
+
+priv fn launch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let first = if args.len() == 0 { "shell" } else { args[0].clone() }
+    if std.sys.Fs.exists("guest/package.blood")? {
+        if first == "build" || first == "help" || first == "-h" || first == "--help" {
+            if stale("build/frontend.wasm", ["frontend/src", "frontend/package.blood", "tools/build.blood"])? { wasm("frontend")? }
+        } else {
+            prepare(match first {
+                "lab" => .Page
+                "serve" => .Serve
+                "demo" => .Demo
+                _ => .Launch
+            })?
+        }
+    }
+    let call: Vec<str> = ["cli/main.mjs"]
+    for arg in args { call.push(arg.clone()) }
+    node(call)?
+}
+
+priv fn open_page(file: str, opener: str, args: [str]) needs { std.sys.Stdio, std.sys.Process }
+    fails { std.sys.IoError, Problem } {
+    if args.len() == 0 { run([opener.clone(), file.clone()])? }
+    else if args.len() == 1 && args[0] == "--path" { std.sys.Stdio.write_out("$file\n")? }
+    else { fail Problem { message: "Expected --path or no arguments" } }
+}
+
+priv fn verify_package(guest: str, sdk: str, cache: str) needs { std.sys.Process, std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-verify")?
+    defer std.test.TempDir.close(move temp)?
+    let work = temp.path()
+    run(["cp", "-R", guest.clone(), "$work/guest"])?
+    run(["cp", "-R", sdk.clone(), "$work/sdk"])?
+    run(["cp", "-R", cache.clone(), "$work/packages"])?
+    run(["chmod", "-R", "u+w", work.clone()])?
+    run_at(work, ["env", "HOME=$work", "TMPDIR=$work", "BLOOD_CACHE_DIR=$work/cache", "BLOOD_PKG_CACHE=$work/packages",
+        "BLOOD_CPU=generic", "BLOOD_OFFLINE=1", std.sys.Process.self_path()?, "verify"])?
+}

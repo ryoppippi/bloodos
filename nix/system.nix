@@ -1,0 +1,113 @@
+{ inputs, lib, ... }:
+let
+  sources = {
+    version = "0.0.24";
+    source = "sha256-iLFovwUeOrIohBL1ucCvyhvwCU0q/QbEeVhTmy5f83M=";
+    archives = {
+      aarch64-darwin = {
+        host = "macos-arm64";
+        sha256 = "sha256-CSz8CxobR7WeI30Mz0GaDDnMxX4viLNI/qlHSQV0+sc=";
+      };
+      aarch64-linux = {
+        host = "linux-arm64";
+        sha256 = "sha256-ZosQD6M60YpuzQaXe/dYwMJOzNzfLqj4E9N9g8f0g9k=";
+      };
+      x86_64-linux = {
+        host = "linux-x86_64";
+        sha256 = "sha256-4XqHNlnY77yLdypQ/f2l1MqjSRjwPWm3u8UZAorO2pQ=";
+      };
+    };
+  };
+  source =
+    files:
+    lib.fileset.toSource {
+      root = ./..;
+      fileset = lib.fileset.unions files;
+    };
+  guest = source [
+    ../guest/src
+    ../guest/package.blood
+    ../guest/package.lock
+    ../guest/blood-lint.json
+    ../boot.S
+    ../user.S
+    ../runtime.S
+    ../kernel.ld
+    ../user.ld
+  ];
+  hostSource = source [
+    ../tools
+    ../package.blood
+  ];
+  setup = ''
+    export HOME="$TMPDIR/home"
+    export BLOOD_CACHE_DIR="$TMPDIR/cache"
+    export BLOOD_CPU=generic
+    # Several independent Blood derivations can build on the same machine.
+    export BLOOD_JOBS=2 BLOOD_THREADS=2
+    mkdir -p "$HOME" "$BLOOD_CACHE_DIR" project
+    cd project
+  '';
+
+in
+{
+  systems = builtins.attrNames sources.archives;
+  perSystem =
+    { system, ... }:
+    let
+      pkgs = inputs.nixpkgs.legacyPackages.${system}.extend inputs.blood-nix.overlays.default;
+      blood = pkgs.blood.override { inherit sources; };
+      deps = (pkgs.fetchBloodDeps.override { inherit blood; }) {
+        pname = "bloodos";
+        version = sources.version;
+        src = "${
+          source [
+            ../guest/package.blood
+            ../guest/package.lock
+          ]
+        }/guest";
+        hash = "sha256-1E2/Vd8j0gfSMB9qIvi2M+8BcGMmX9zJRN7aEucDCho=";
+      };
+      guestSetup = setup + ''
+        # Blood checks that the cache belongs to the current build user.
+        export BLOOD_PKG_CACHE="$TMPDIR/packages" BLOOD_OFFLINE=1
+        cp -R ${deps} "$BLOOD_PKG_CACHE"
+        chmod -R u+w "$BLOOD_PKG_CACHE"
+      '';
+      llvm = pkgs.llvmPackages_21;
+      tools = [
+        blood
+        llvm.clang-unwrapped
+        llvm.lld
+        llvm.llvm
+        pkgs.coreutils
+      ];
+      guestTools = tools ++ [
+        pkgs.qemu
+        pkgs.diffutils
+        pkgs.stdenv.cc
+      ];
+      developmentTools = guestTools ++ [
+        pkgs.nodejs_24
+      ];
+
+    in
+    {
+      _module.args = {
+        inherit
+          pkgs
+          source
+          hostSource
+          guest
+          setup
+          guestSetup
+          deps
+          tools
+          guestTools
+          developmentTools
+          llvm
+          ;
+      };
+      formatter = pkgs.nixfmt;
+    };
+}

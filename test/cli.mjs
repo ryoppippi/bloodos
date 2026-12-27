@@ -153,13 +153,13 @@ test('each SDK service follows all 16 boot policies on both boards', t => {
 
 for (const [command, args] of [
   ['qemu-system-aarch64', ['shell']],
-  ['nu', ['build', 'sdk/api.blood', '-o', 'hello.elf']],
+  ['blood', ['build', 'sdk/api.blood', '-o', 'hello.elf']],
 ]) {
   test('a missing ' + command + ' fails promptly and removes private inputs', t => {
     const tmp = mkdtempSync(join(tmpdir(), 'bloodos-missing-'))
     t.after(() => rmSync(tmp, { recursive: true, force: true }))
     const result = spawnSync(process.execPath, [cli, ...args], {
-      env: { ...process.env, PATH: tmp, TMPDIR: tmp }, input: '', timeout: 5000,
+      env: { ...process.env, BLOODOS_BUILDER: undefined, PATH: tmp, TMPDIR: tmp }, input: '', timeout: 5000,
     })
     assert.ifError(result.error)
     assert.equal(result.status, 1)
@@ -187,7 +187,7 @@ for (const [command, args, signal, exit] of [
     writeFileSync(join(dir, command), stub.join('\n'), { mode: 0o700 })
     writeFileSync(join(dir, 'test.blood'), 'private source')
     const child = spawn(process.execPath, [cli, ...args], {
-      cwd: dir, env: { ...process.env, TMPDIR: dir, PATH: dir + ':' + process.env.PATH },
+      cwd: dir, env: { ...process.env, BLOODOS_BUILDER: undefined, TMPDIR: dir, PATH: dir + ':' + process.env.PATH },
     })
     const closed = once(child, 'close', { signal: AbortSignal.timeout(8000) })
     try {
