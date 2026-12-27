@@ -1,0 +1,55 @@
+namespace bloodos
+
+@derive(std.Json)
+priv struct Example {
+    source: str
+    elf: str
+}
+
+priv fn embed(html: str, marker: str, value: str) -> str fails { Problem } {
+    if std.text.count(html, marker) != 1 { fail Problem { message: "Expected one $marker placeholder" } }
+    std.text.replace(html, marker, value)
+}
+
+priv fn inline_script(source: str) -> str fails { Problem } {
+    if std.text.contains(std.text.ascii_lower_str(source), "</script") {
+        fail Problem { message: "Inline code would close its script element" }
+    }
+    std.text.replace(source, "export function ", "function ")
+}
+
+priv fn encoded(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.enc.base64_str(std.sys.Fs.read("build/$file")?, .Standard)
+}
+
+priv fn embed_examples() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let entries = Vec.new<str>()
+    for name in examples() {
+        let example = Example {
+            source: std.sys.Fs.read_text("examples/$name.blood")?
+            elf: encoded("$name.elf")?
+        }
+        let json = std.json.encode(example)
+        entries.push("\"$name\":$json")
+    }
+    let items = std.text.join(entries, ",")
+    std.text.replace("{$items}", "<", "\\u003c")
+}
+
+priv fn pack() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
+    let html = std.sys.Fs.read_text("web/index.html")?
+    let licence = std.sys.Fs.read_text("LICENSE")?
+    let third = std.sys.Fs.read_text("web/THIRD_PARTY_NOTICES.txt")?
+    let notices = "$licence\n$third"
+    if std.text.contains(notices, "--") { fail Problem { message: "Invalid comment in licence notices" } }
+    html = embed(html, "<!--__NOTICES__-->", "<!--\n$notices-->")?
+    html = embed(html, "/*__BLOODOS_LAB_STYLE__*/", std.sys.Fs.read_text("web/lab.css")?)?
+    html = embed(html, "/*__BLOODOS_VM__*/", inline_script(std.sys.Fs.read_text("web/vm.mjs")?)?)?
+    html = embed(html, "/*__BLOODOS_BOOT__*/", inline_script(std.sys.Fs.read_text("web/frontend.mjs")?)?)?
+    html = embed(html, "/*__BLOODOS_LAB__*/", inline_script(std.sys.Fs.read_text("web/lab.js")?)?)?
+    html = embed(html, "__BLOODOS_EXAMPLES__", embed_examples()?)?
+    html = embed(html, "__FRONTEND_BASE64__", encoded("frontend.wasm")?)?
+    html = embed(html, "__MACHINE_BASE64__", encoded("machine.wasm")?)?
+    html = embed(html, "__KERNEL_BASE64__", encoded("kernel.elf")?)?
+    std.sys.write_text("build/bloodos.html", html)?
+}

@@ -1,0 +1,121 @@
+namespace bloodos
+
+priv struct Project {
+    dir: str
+    environment: Option<Vec<str>> = .None
+}
+
+priv struct Image {
+    build: str
+    name: str
+    entry: str
+}
+
+priv fn decimal(text: [u8]) -> bool {
+    if text.len() == 0 { return false }
+    for byte in text {
+        if !std.text.is_ascii_digit(byte) { return false }
+    }
+    true
+}
+
+priv fn app_shard(file: str) -> bool {
+    let parts = std.text.split(file, "-shard_")
+    if parts.len() != 2 || !decimal(parts[0]) { return false }
+    let tail = std.text.split(parts[1], ".")
+    tail.len() == 2 && tail[1] == "ll" && decimal(tail[0])
+}
+
+priv fn tool(target: Project, args: [str]) needs { std.sys.Process } fails { std.sys.IoError, Problem } {
+    let cmd = command(target.dir, args)
+    cmd.env = target.environment.clone()
+    // A first boot can compile while stdin and stdout already belong to a guest pipeline.
+    cmd.stderr = .Inherit
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status != .Code(0) {
+        fail Problem { message: "${cmd.program} failed (${out.status}) ${out.stdout}" }
+    }
+}
+
+priv fn compile(target: Project, artefact: Image) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
+    let build = artefact.build
+    let name = artefact.name
+    let ir = "$build/$name-ir"
+    tool(target, ["env", "BLOOD_CPU=generic", "blood", "build", artefact.entry.clone(),
+        "--target", "linux-arm64", "--emit", "ir", "-o", ir.clone()])?
+    let modules = std.sys.Fs.list(ir)?
+    let link = Vec.new<str>()
+    link.push("ld.lld")
+    link.push("-r")
+    let shards = 0u64
+    let entries = 0u64
+    // The entry module supplies trap site names. Section GC drops its hosted main.
+    for is_entry in [false, true] {
+        for module in modules {
+            let file = module.name
+            if !std.text.ends_with(file, ".ll") { continue }
+            if is_entry {
+                if !std.text.ends_with(file, "-entry.ll") { continue }
+                entries += 1
+            } else {
+                if !app_shard(file) { continue }
+                shards += 1
+            }
+            let path = "$ir/$file"
+            let object = "$path.o"
+            tool(target, ["clang", "--target=aarch64-none-elf", "-O2", "-ffreestanding", "-mstrict-align",
+                "-mgeneral-regs-only", "-Wno-override-module", "-ffunction-sections", "-fdata-sections",
+                "-c", path, "-o", object.clone()])?
+            link.push(object)
+        }
+    }
+    if shards == 0 || entries == 0 { fail Problem { message: "Missing IR shards or entry in $ir" } }
+    link.push("-o")
+    link.push("$build/$name.o")
+    tool(target, link)?
+}
+
+priv fn build_kernel(guest: str, output: str, user: bool)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-image")?
+    defer std.test.TempDir.close(move temp)?
+    let work = temp.path()
+    let root = std.sys.Fs.resolve(".")?
+    let build = "$work/build"
+    std.sys.Fs.create_dir(build)?
+    let src = Project { dir: guest.clone() }
+    let link = Project { dir: work.clone() }
+    tool(link, ["clang", "--target=aarch64-none-elf", "-c", "$root/runtime.S", "-o", "build/runtime.o"])?
+    compile(src, .{ build: build.clone(), name: "user", entry: "kernel.user.start" })?
+    tool(link, ["clang", "--target=aarch64-none-elf", "-c", "$root/user.S", "-o", "build/entry.o"])?
+    tool(link, ["ld.lld", "--gc-sections", "-z", "max-page-size=4096", "-T", "$root/user.ld",
+        "build/entry.o", "build/user.o", "build/runtime.o", "-o", "build/user.elf"])?
+    tool(link, ["llvm-objcopy", "-O", "binary", "build/user.elf", "build/user.bin"])?
+    compile(src, .{ build: build.clone(), name: "kernel", entry: "kernel.start" })?
+    tool(link, ["clang", "--target=aarch64-none-elf", "-c", "$root/boot.S", "-o", "build/boot.o"])?
+    tool(link, ["ld.lld", "--gc-sections", "-z", "max-page-size=4096", "-T", "$root/kernel.ld",
+        "build/boot.o", "build/kernel.o", "build/runtime.o", "-o", "build/kernel.elf"])?
+    if user { std.sys.Fs.write_atomic("build/user.elf", std.sys.Fs.read("$build/user.elf")?)? }
+    std.sys.Fs.write_atomic(output, std.sys.Fs.read("$build/kernel.elf")?)?
+}
+
+priv fn image() needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, Problem } {
+    std.sys.Fs.make_dir_all("build")?
+    build_kernel("guest", "build/kernel.elf", true)?
+}
+
+priv fn wasm(name: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
+    std.sys.Fs.make_dir_all("build")?
+    tool(.{ dir: name.clone() }, ["env", "BLOOD_CPU=generic", "blood", "build", "$name.main",
+        "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release", "-o", "../build/$name.wasm"])?
+}
+
+priv fn examples() -> [str; 4] { ["mandelbrot", "hello", "upper", "http"] }
+
+priv fn samples() needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    std.sys.Fs.make_dir_all("build")?
+    for name in examples() {
+        build_app("examples/$name.blood", "build/$name.elf")?
+    }
+}

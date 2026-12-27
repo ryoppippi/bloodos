@@ -1,0 +1,12 @@
+namespace bloodos
+
+test "the offline page needs each marker exactly once" {
+    assert embed("xx@yy", "@", "z")? == "xxzyy"
+    assert (try embed("", "@", "z")) is .Err(_)
+    assert (try embed("@@", "@", "z")) is .Err(_)
+}
+
+test "inline modules cannot escape their script element" {
+    assert inline_script("export function boot() {}")? == "function boot() {}"
+    assert (try inline_script("a</ScRiPt>b")) is .Err(_)
+}

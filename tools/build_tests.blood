@@ -1,0 +1,9 @@
+namespace bloodos
+
+test "the freestanding link excludes the hosted runtime and stale objects" {
+    assert app_shard("0001-shard_0.ll")
+    assert app_shard("7823-shard_12.ll")
+    for file in ["0001-shard_std_0.ll", "0001-rt.ll", "0012-glue_shard_0.ll", "00-shard_.ll", "00-shard_0.ll.o", "1-shard_0a.ll"] {
+        assert !app_shard(file)
+    }
+}
