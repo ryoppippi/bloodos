@@ -29,10 +29,14 @@ priv fn locate(state: System, pid: u64) -> Option<u64> {
 }
 
 priv fn claim(mut state: System, kind: u64) -> u64 {
+    claim_image(mut state, kind, 0)
+}
+
+priv fn claim_image(mut state: System, kind: u64, extra: u64) -> u64 {
     if state.next_pid > 0xffffffff { return 0 }
     for i in 0..state.tasks.len() {
         if state.tasks[i].pid != 0 { continue }
-        let .Some(space) = reserve(mut state.frames) else { return 0 }
+        let .Some(space) = reserve_image(mut state.frames, extra) else { return 0 }
         let pid = state.next_pid
         state.next_pid += 1
         state.tasks[i] = Task { pid, kind, space: move space }

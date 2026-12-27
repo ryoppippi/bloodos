@@ -4,7 +4,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "kernel_main", "mmio_read", "mmio_write", "timer_hz", "timer_now", "idle", "fault_address", "timer_stop", "run_task",
-            "zero_page", "table_entry", "writable_start", "enable_mmu", "activate_root",
+            "read_block", "copy_block", "zero_page", "table_entry", "writable_start", "enable_mmu", "activate_root",
             "user_main", "user_call"
         ]
     }

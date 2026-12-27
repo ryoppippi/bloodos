@@ -1,0 +1,42 @@
+namespace kernel
+
+priv const BOOT_BUFFER: u64 = 0x41000000
+priv const BOOT_INPUT: u64 = BOOT_BUFFER + 32
+priv const BOOT_FILES: u64 = BOOT_BUFFER + 8192
+priv const BOOT_ELF: u64 = BOOT_BUFFER + 16384
+
+@derive(Copy)
+priv struct Boot {
+    flags: u64 = 0
+    elf_size: u64 = 0
+    input_size: u64 = 0
+    files_size: u64 = 0
+}
+
+priv fn decode_boot(header: [u8]) -> Option<Boot> {
+    if header.len() != 32 { return .None }
+    if little(header, 0, 4) == 0 { return .Some(Boot {}) }
+    if little(header, 0, 4) != 0x31534f42 { return .None }
+    let boot = Boot {
+        flags: little(header, 4, 4)
+        elf_size: little(header, 8, 4)
+        input_size: little(header, 12, 4)
+        files_size: little(header, 16, 4)
+    }
+    if boot.flags > 3 || boot.elf_size > MAX_ELF || boot.input_size > 4096 ||
+        boot.files_size > 8192 { return .None }
+    .Some(boot)
+}
+
+priv fn boot_data() -> Option<Boot> needs { Mmu } {
+    let header: [u8; 32] = [0; 32]
+    Mmu.read(mut header, BOOT_BUFFER)
+    decode_boot(header)
+}
+
+priv fn application(size: u64) -> Option<Program> needs { Mmu } {
+    let header: [u8; 1024] = [0; 1024]
+    let end = if size < header.len() { size } else { header.len() }
+    Mmu.read(mut header[..end], BOOT_ELF)
+    decode_program(header[..end], size)
+}

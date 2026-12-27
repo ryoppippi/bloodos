@@ -44,6 +44,13 @@ timer_stop:
     ret
 
 .global zero_page, table_entry, writable_start, enable_mmu, activate_root
+.global read_block, copy_block
+read_block:
+    mov x3, x1
+    mov x1, x2
+    mov x2, x3
+copy_block:
+    b memcpy
 zero_page:
     mov x1, #0
     mov x2, #4096

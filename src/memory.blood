@@ -1,6 +1,8 @@
 namespace kernel
 
 priv extern service Mmu {
+    fn read(mut destination: [u8], address: u64) = "read_block"
+    fn copy(destination: u64, source: u64, length: u64) = "copy_block"
     fn zero(page: u64) = "zero_page"
     fn entry(page: u64, index: u64, value: u64) = "table_entry"
     fn writable_start() -> u64 = "writable_start"
@@ -29,6 +31,7 @@ priv fn map_kernel(root: u64, ram: u64) needs { Mmu } {
     Mmu.entry(root, 1, ram | TABLE)
     Mmu.entry(ram, 0, KERNEL_PAGES | TABLE)
     Mmu.entry(ram, 2, POOL | NORMAL | PXN | UXN | BLOCK)
+    Mmu.entry(ram, 8, BOOT_BUFFER | NORMAL | READ_ONLY | PXN | UXN | BLOCK)
 }
 
 priv fn init_memory() needs { Mmu } {
@@ -49,15 +52,39 @@ priv fn init_memory() needs { Mmu } {
     Mmu.enable(KERNEL_ROOT)
 }
 
-priv fn map_user(space: Space) needs { Mmu } {
+priv fn map_stack(space: Space) needs { Mmu } {
     // Scrub reused frames before mapping them into another task.
-    for page in space.pages { Mmu.zero(page) }
+    for page in space.pages[..space.count] { Mmu.zero(page) }
     let ram = space.pages[1]
     let stack = space.pages[2]
     map_kernel(space.pages[0], ram)
-    Mmu.entry(ram, 1, USER_IMAGE | NORMAL | USER | READ_ONLY | PXN | BLOCK)
     Mmu.entry(ram, 3, stack | TABLE)
     for i in 0..4u64 {
         Mmu.entry(stack, i, space.pages[i + 3] | NORMAL | USER | PXN | UXN | 3)
+    }
+}
+
+priv fn map_user(space: Space) needs { Mmu } {
+    map_stack(space)
+    Mmu.entry(space.pages[1], 1, USER_IMAGE | NORMAL | USER | READ_ONLY | PXN | BLOCK)
+}
+
+priv fn map_program(space: Space, image: Program) needs { Mmu } {
+    map_stack(space)
+    let frame = SPACE_PAGES
+    for part in image.parts[..image.count] {
+        let flags = NORMAL | USER | PXN | 3
+        if part.flags != 5 { flags |= UXN }
+        if part.flags != 6 { flags |= READ_ONLY }
+        for i in 0..part.pages {
+            let page = space.pages[frame]
+            let offset = i * PAGE
+            if part.bytes > offset {
+                let bytes = part.bytes - offset
+                Mmu.copy(page, BOOT_ELF + part.offset + offset, if bytes < PAGE { bytes } else { PAGE })
+            }
+            Mmu.entry(space.pages[2], ((part.address + offset) >> 12) & 511, page | flags)
+            frame += 1
+        }
     }
 }

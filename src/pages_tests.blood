@@ -33,3 +33,18 @@ test "releasing a middle allocation keeps both neighbours live" {
     release(mut frames, move d)
     assert free_pages(frames) == 64
 }
+
+test "a full application address space is allocated and released as a unit" {
+    let frames = Frames {}
+    assert reserve_image(mut frames, std.u64.MAX) is .None
+    let .Some(first) = reserve_image(mut frames, 16) else { assert false; return }
+    let .Some(second) = reserve_image(mut frames, 16) else { assert false; return }
+    assert free_pages(frames) == 18
+    let used = frames.used
+    assert reserve_image(mut frames, 12) is .None
+    assert frames.used == used
+    release(mut frames, move first)
+    assert free_pages(frames) == 41
+    release(mut frames, move second)
+    assert free_pages(frames) == 64
+}

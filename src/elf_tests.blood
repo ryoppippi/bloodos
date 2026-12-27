@@ -71,3 +71,20 @@ test "user pages cannot be shared across load segments or be writable and execut
     field(mut image, 160, 0x10000, 8)
     assert decode_program(image, 8208) is .None
 }
+
+test "the boot record bounds every independent section before any copy" {
+    let header: [u8; 32] = [0; 32]
+    assert decode_boot(header) is .Some(_)
+    field(mut header, 0, 0x31534f42, 4)
+    field(mut header, 8, 131072, 4)
+    field(mut header, 12, 4096, 4)
+    field(mut header, 16, 8192, 4)
+    assert decode_boot(header) is .Some(_)
+    for offset in [0u64, 4, 8, 12, 16] {
+        let previous = header[offset]
+        header[offset] = 255
+        assert decode_boot(header) is .None
+        header[offset] = previous
+    }
+    assert decode_boot(header[..31]) is .None
+}
