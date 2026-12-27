@@ -124,6 +124,18 @@ test('the caller can withhold a service independently of the source effects', ()
   assert.match(fail(['shell', '--allow', 'Input', '--allow', 'Output', 'build/upper.elf']), /once/)
 })
 
+test('a missing shell fails promptly and removes the private boot record', t => {
+  const tmp = mkdtempSync(join(tmpdir(), 'bloodos-missing-sh-'))
+  t.after(() => rmSync(tmp, { recursive: true, force: true }))
+  const result = spawnSync(process.execPath, [cli, 'shell'], {
+    env: { ...process.env, PATH: tmp, TMPDIR: tmp }, input: '', timeout: 5000,
+  })
+  assert.ifError(result.error)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr.toString(), /spawn sh ENOENT/)
+  assert.deepEqual(readdirSync(tmp), [])
+})
+
 for (const [command, args, signal, exit] of [
   ['blood', ['build', 'test.blood', '-o', 'app.elf'], 'SIGTERM', 143],
   ['qemu-system-aarch64', ['shell'], 'SIGINT', 130],
