@@ -137,7 +137,6 @@
           ${setup}
           cp -R ${runner}/. .
           chmod u+w build
-          cp ${samples}/{hello,upper}.elf build/
           cp ${../test/cli.mjs} cli-test.mjs
           cp ${../test/http-app.mjs} http-test.mjs
           BLOODOS_BUILDER=${builder} node --test cli-test.mjs http-test.mjs

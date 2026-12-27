@@ -61,6 +61,7 @@
         ../examples/upper.blood
         ../examples/http.blood
         ../examples/mandelbrot.blood
+        ../examples/life.blood
       ];
       exampleSources = source examples;
       buildExample = file: {
@@ -109,8 +110,7 @@
         ln -s ${witness}/append-bug.elf "$out/build/append-bug.elf"
         ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
         ln -s ${frontend}/frontend.wasm "$out/build/frontend.wasm"
-        ln -s ${samples}/http.elf "$out/build/http.elf"
-        ln -s ${samples}/mandelbrot.elf "$out/build/mandelbrot.elf"
+        ln -s ${samples}/*.elf "$out/build/"
         ln -s ${web}/bloodos.html "$out/build/bloodos.html"
       '';
       release =
@@ -124,7 +124,6 @@
             mkdir "$out"
             cp -RL ${runner} bloodos
             chmod -R u+w bloodos
-            cp ${samples}/{hello,upper}.elf bloodos/build/
             cp -R ${exampleSources}/examples bloodos/
             cp ${../LICENSE} bloodos/LICENSE
             cp ${../web/THIRD_PARTY_NOTICES.txt} bloodos/web/THIRD_PARTY_NOTICES.txt

@@ -64,6 +64,12 @@ try {
   const run = (args, input = '') => execFileSync(process.execPath, ['cli/main.mjs', ...args],
     { cwd, input, encoding: 'utf8', timeout: 30000 })
   run(['demo'])
+  const life = run(['shell', '--wasm', '--save', 'city.bfs', 'build/life.elf'],
+    'echo glider | app > city\napp < city | app | app | app > city\nmem\nhalt\n')
+  assert.match(life, /^50\/64 pages free/m)
+  const resumed = run(['shell', '--restore', 'city.bfs', 'build/life.elf'], 'cat city\napp < city > city\ncat city\nhalt\n')
+  assert.match(resumed, /Life 00000004\n\.{24}\n\.{24}\n\.{3}#\.{20}\n\.{4}#\.{19}\n\.{2}###\.{19}\n/)
+  assert.match(resumed, /Life 00000005\n/)
   assert.match(run(['witness']), /First different UART byte [1-9]\d+/)
   assert.equal(run(['run', '--wasm', '--allow', 'Input,Output', 'build/upper.elf'], 'blood on arm64\n'), 'BLOOD ON ARM64\n')
   run(['shell', '--wasm', '--save', 'first.bfs'], 'write memo portable\nhalt\n')

@@ -24,7 +24,7 @@ From a checkout on an Apple silicon Mac or on ARM64 or x86-64 Linux, choose a co
 | `nix run .#verify` | Check eleven finite models and eight compiler rejections with Blood |
 | `nix build .#release` | Build `result/bloodos.html`, `result/bloodos.zip` and `result/SHA256SUMS` |
 
-**No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, four apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.
+**No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, five apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.
 
 ## Can a failed write delete a file?
 

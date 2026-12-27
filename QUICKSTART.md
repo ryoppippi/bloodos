@@ -1,6 +1,6 @@
 # BloodOS
 
-Open `build/bloodos.html` in a browser and press **Demo**. The kernel, ARM64 CPU and four applications are in that file. You can copy it on its own and use it offline.
+Open `build/bloodos.html` in a browser and press **Demo**. The kernel, ARM64 CPU and five applications are in that file. You can copy it on its own and use it offline.
 
 The guest computes an ASCII Mandelbrot set, connects two processes with a pipe and stops one process for attempting to read kernel memory. Then you have a live shell. Try the following commands.
 
@@ -17,6 +17,22 @@ help
 Open **Lab**, choose `upper.blood`, clear **Input** under **Allowed services** and press **Boot & run**. The app stops with `Input denied.` The shell still has your file if you chose **Keep current files**. Switch Input back on to run the filter. The lab runs the supplied programs and imported BloodOS ELF files offline. Save RAM files before leaving the page.
 
 Open **Proof** to replay a bug the file model caught during the build. A failed append leaves the original file at 1 B. The deliberately changed kernel loses that byte. Uncheck **Start with x** to try an exact fit. The replay uses two separate guests and leaves your shell alone.
+
+## Four processes, four generations
+
+In **Lab**, select `life.blood` and leave Input and Output enabled. Boot it and try this at the prompt.
+
+```text
+echo glider | app > city
+cat city
+app < city | app | app | app > city
+cat city
+mem
+```
+
+Each `app` starts a new process. The glider moves one cell south-east in four generations. Its 464-byte board fits in a single RAM file and streams through 64-byte pipes. Save the files to resume on another board with the same app.
+
+Other seeds are `city`, `acorn`, `pulsar` and `empty`. To stamp a glider at column 03, row 05, run `echo *0305 >> city` then `app < city > city`. Use `+` or `-` to place or erase one cell. Coordinates start at zero. Up to eight edits fit on one line. They wrap at the edges and apply without advancing time.
 
 ## Terminal
 

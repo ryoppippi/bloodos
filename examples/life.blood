@@ -1,0 +1,175 @@
+priv const WIDTH: u64 = 24
+priv const HEIGHT: u64 = 18
+priv const FRAME: u64 = 464
+
+priv fn cell(x: u64, y: u64) -> u64 {
+    (y % HEIGHT) * WIDTH + x % WIDTH
+}
+
+priv fn stamp(mut board: [u8], x: u64, y: u64, row: [u8]) {
+    for i in 0..row.len() {
+        if row[i] == '#' { board[cell(x + i, y)] = 1 }
+    }
+}
+
+priv fn glider(mut board: [u8], x: u64, y: u64) {
+    stamp(mut board, x, y, ".#.")
+    stamp(mut board, x, y + 1, "..#")
+    stamp(mut board, x, y + 2, "###")
+}
+
+priv fn city(mut board: [u8]) {
+    stamp(mut board, 0, 0, "....###...........###...")
+    stamp(mut board, 0, 1, ".........##...##........")
+    stamp(mut board, 0, 2, ".........##...##........")
+    stamp(mut board, 0, 3, ".##..................##.")
+    stamp(mut board, 0, 4, ".##..................##.")
+    stamp(mut board, 0, 5, ".......###......###.....")
+    stamp(mut board, 0, 6, "......###......###......")
+    stamp(mut board, 0, 7, "........................")
+    stamp(mut board, 0, 8, "........................")
+    stamp(mut board, 0, 9, ".##................##...")
+    stamp(mut board, 0, 10, ".##......#.....#...##...")
+    stamp(mut board, 0, 11, "...##....#.....#.....##.")
+    stamp(mut board, 0, 12, "...##....#.....#.....##.")
+    stamp(mut board, 0, 13, "........................")
+    stamp(mut board, 0, 14, ".....#..##.....##...#...")
+    stamp(mut board, 0, 15, "......#.##.....##....#..")
+    stamp(mut board, 0, 16, "##..###............#####")
+    stamp(mut board, 0, 17, "##....................##")
+}
+
+priv fn seed(mut board: [u8], name: [u8]) -> bool {
+    if std.slice.eq<u8>(name, "city") {
+        city(mut board)
+    } else if std.slice.eq<u8>(name, "glider") {
+        glider(mut board, 1, 1)
+    } else if std.slice.eq<u8>(name, "acorn") {
+        stamp(mut board, 8, 7, ".#.....")
+        stamp(mut board, 8, 8, "...#...")
+        stamp(mut board, 8, 9, "##..###")
+    } else if std.slice.eq<u8>(name, "pulsar") {
+        for i in 0..13u64 {
+            if i == 0 || i == 5 || i == 7 || i == 12 {
+                stamp(mut board, 5, 2 + i, "..###...###..")
+            } else if i != 1 && i != 6 && i != 11 {
+                stamp(mut board, 5, 2 + i, "#....#.#....#")
+            }
+        }
+    } else {
+        return std.slice.eq<u8>(name, "empty")
+    }
+    true
+}
+
+priv fn advance(mut board: [u8]) {
+    let next: [u8; 432] = [0; 432]
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let i = cell(x, y)
+            let count = 0u8
+            for dy in 0..3u64 {
+                for dx in 0..3u64 {
+                    count += board[cell(x + WIDTH - 1 + dx, y + HEIGHT - 1 + dy)]
+                }
+            }
+            count -= board[i]
+            if count == 3 || (count == 2 && board[i] == 1) { next[i] = 1 }
+        }
+    }
+    for i in 0..board.len() { board[i] = next[i] }
+}
+
+priv fn decimal(bytes: [u8]) -> Option<u64> {
+    let value = 0u64
+    for c in bytes {
+        if c < '0' || c > '9' { return .None }
+        value = value * 10 + (c - '0').to_u64()
+    }
+    .Some(value)
+}
+
+priv fn edit(mut board: [u8], edits: [u8]) -> bool {
+    let end = edits.len() - 1
+    if end == 0 || end % 5 != 0 || edits[end] != 10 { return false }
+    let i = 0u64
+    while i < end {
+        let .Some(x) = decimal(edits[i+1..i+3]) else { return false }
+        let .Some(y) = decimal(edits[i+3..i+5]) else { return false }
+        if x >= WIDTH || y >= HEIGHT { return false }
+        if edits[i] == '*' {
+            glider(mut board, x, y)
+        } else if edits[i] == '+' {
+            board[cell(x, y)] = 1
+        } else if edits[i] == '-' {
+            board[cell(x, y)] = 0
+        } else {
+            return false
+        }
+        i += 5
+    }
+    true
+}
+
+priv fn update(mut board: [u8], data: [u8]) -> Option<u64> {
+    if data.len() == 0 {
+        city(mut board)
+        return .Some(0)
+    }
+    if data.len() < FRAME {
+        let end = data.len()
+        if data[end-1] == 10 { end -= 1 }
+        if seed(mut board, data[..end]) { return .Some(0) }
+        return .None
+    }
+    if !std.slice.eq<u8>(data[..5], "Life ") || data[13] != 10 { return .None }
+    let .Some(generation) = decimal(data[5..13]) else { return .None }
+    let pos = 14u64
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            if data[pos] == '#' { board[cell(x, y)] = 1 }
+            else if data[pos] != '.' { return .None }
+            pos += 1
+        }
+        if data[pos] != 10 { return .None }
+        pos += 1
+    }
+    if data.len() == FRAME {
+        advance(mut board)
+        return .Some((generation + 1) % 100000000)
+    }
+    if !edit(mut board, data[FRAME..]) { return .None }
+    .Some(generation)
+}
+
+priv fn render(board: [u8], generation: u64) -> bool needs { Output } {
+    let digits: [u8; 8] = [0; 8]
+    let n = generation
+    for i in 0..8u64 {
+        digits[7-i] = '0' + (n % 10).to_u8()
+        n /= 10
+    }
+    if !print("Life ") || !print(digits[..]) || !write_byte(10) { return false }
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let c: u8 = if board[cell(x, y)] == 1 { '#' } else { '.' }
+            if !write_byte(c) { return false }
+        }
+        if !write_byte(10) { return false }
+    }
+    true
+}
+
+pub fn app() -> u8 needs { Input, Output } {
+    let data: [u8; 505] = [0; 505]
+    let used = 0u64
+    while true {
+        let .Some(byte) = read_byte() else { break }
+        if used == data.len() { return 2 }
+        data[used] = byte
+        used += 1
+    }
+    let board: [u8; 432] = [0; 432]
+    let .Some(generation) = update(mut board, data[..used]) else { return 2 }
+    if render(board[..], generation) { 0 } else { 1 }
+}
