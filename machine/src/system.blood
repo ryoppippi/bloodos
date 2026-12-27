@@ -1,0 +1,244 @@
+namespace machine
+
+priv const TIMER: u32 = 0x40000000
+priv const CAPACITY: u32 = 1024
+
+priv fn pop(mut d: Devices) -> u8 {
+    if d.len == 0 { return 0 }
+    let byte = d.input[d.head]
+    d.head = (d.head + 1) % CAPACITY
+    d.len -= 1
+    byte
+}
+
+priv fn receive(mut d: Devices, byte: u8) -> bool {
+    if d.len == CAPACITY { return false }
+    d.input[(d.head + d.len) % CAPACITY] = byte
+    d.len += 1
+    true
+}
+
+priv fn expired(d: Devices) -> bool { (d.ctl & 1) != 0 && d.clock >= d.compare }
+
+priv fn accepting(d: Devices) -> bool { d.distributor && d.interface && d.active == 0 }
+
+priv fn armed(d: Devices) -> bool {
+    accepting(d) && d.ctl == 1 && d.enabled && d.priority < d.pmr
+}
+
+priv fn serial_pending(d: Devices) -> bool {
+    accepting(d) && d.uart_target && d.uart_enabled && d.pmr > 0 &&
+        (d.uart_mask & 0x10) != 0 && d.len != 0
+}
+
+priv fn pending(d: Devices) -> u32 {
+    if armed(d) && expired(d) { 30 } else if serial_pending(d) { 33 } else { 1023 }
+}
+
+priv fn can_wake(d: Devices) -> bool { serial_pending(d) || armed(d) }
+
+priv fn wake(mut d: Devices) -> bool {
+    if serial_pending(d) { return true }
+    if !armed(d) { return false }
+    if d.clock < d.compare { d.clock = d.compare }
+    true
+}
+
+priv fn mmio(mut d: Devices, pa: u64, size: u32, write: Option<u64>) -> Option<u64> {
+    if size != 1 && size != 2 && size != 4 { return .None }
+    if (pa & (size.to_u64() - 1)) != 0 { return .None }
+    if write is .Some(value) {
+        let v = (value & 0xffffffff).to_u32()
+        match pa {
+            0x09000000 => d.output = 0x100 | (v & 255)
+            0x09000038 => d.uart_mask = v
+            0x08000820 => d.uart_target = (v & 256) != 0
+            0x08000104 => d.uart_enabled = d.uart_enabled || (v & 2) != 0
+            0x08000184 => d.uart_enabled = d.uart_enabled && (v & 2) == 0
+            // Clearing pending cannot remove the level driven by PL011.
+            0x08000284 => {}
+            0x08000000 => d.distributor = (v & 1) != 0
+            0x08000100 => d.enabled = d.enabled || (v & TIMER) != 0
+            0x08000180 => d.enabled = d.enabled && (v & TIMER) == 0
+            0x0800041c | 0x0800041d | 0x0800041e => {
+                if pa + size.to_u64() <= 0x0800041e { return .None }
+                d.priority = ((v >> ((0x0800041e - pa).to_u32() * 8)) & 255).to_u8()
+            }
+            0x08010000 => d.interface = (v & 1) != 0
+            0x08010004 => d.pmr = (v & 255).to_u8()
+            0x08010010 => {
+                if d.active == 0 || d.active != (v & 1023) { return .None }
+                d.active = 0
+            }
+            _ => return .None
+        }
+        return .Some(0)
+    }
+    let value: u32 = match pa {
+        0x09000000 => pop(mut d).to_u32()
+        0x09000018 => if d.len == 0 { 0x90 } else if d.len == CAPACITY { 0xc0 } else { 0x80 }
+        0x09000038 => d.uart_mask
+        0x08000820 => if d.uart_target { 256 } else { 0 }
+        0x08000104 | 0x08000184 => if d.uart_enabled { 2 } else { 0 }
+        0x08000000 => if d.distributor { 1 } else { 0 }
+        0x08000100 | 0x08000180 => if d.enabled { TIMER } else { 0 }
+        0x0800041c | 0x0800041d | 0x0800041e => d.priority.to_u32() << ((0x0800041e - pa).to_u32() * 8)
+        0x08010000 => if d.interface { 1 } else { 0 }
+        0x08010004 => d.pmr.to_u32()
+        0x0801000c => {
+            let id = pending(d)
+            if id != 1023 { d.active = id }
+            id
+        }
+        _ => return .None
+    }
+    .Some(value.to_u64() & mask(8 * size))
+}
+
+priv fn trapped_system(i: u32) -> u64 {
+    let op0 = (i >> 19) & 3
+    // QEMU reports the DAIF immediate fields in reverse order.
+    let op1 = (i >> if op0 == 0 { 5u32 } else { 16u32 }) & 7
+    let op2 = (i >> if op0 == 0 { 16u32 } else { 5u32 }) & 7
+    let crn = (i >> 12) & 15
+    let crm = (i >> 8) & 15
+    let read = (i >> 21) & 1
+    0x62000000 | ((op0 << 20) | (op2 << 17) | (op1 << 14) | (crn << 10) |
+        ((i & 31) << 5) | (crm << 1) | read).to_u64()
+}
+
+priv fn system(mut b: Board, i: u32, next: u64) -> u64 fails { Fault } {
+    let pc = b.cpu.pc
+    match i {
+        0xd503201f | 0xd503203f => return next
+        0xd503207f => {
+            if user(b.cpu) {
+                b.cpu.esr = 0x07e00000
+                return vector(mut b.cpu, pc, false)
+            }
+            b.cpu.waiting = true
+            return next
+        }
+        _ => {}
+    }
+    let immediate = i & 0xfffff0ff
+    match immediate {
+        0xd503309f | 0xd50330bf | 0xd50330df => return next
+        _ => {}
+    }
+    let syndrome = ((i >> 5) & 65535).to_u64()
+    match i & 0xffe0001f {
+        0xd4000001 => {
+            b.cpu.esr = 0x56000000 | syndrome
+            return vector(mut b.cpu, next, false)
+        }
+        0xd4200000 => {
+            b.cpu.esr = 0xf2000000 | syndrome
+            return vector(mut b.cpu, pc, false)
+        }
+        _ => {}
+    }
+    let d = i & 31
+    let v = reg(b.cpu, d)
+    let op = i & ~31u32
+    match op {
+        0xd53bd040 => set_reg(mut b.cpu, d, b.cpu.tpidr_el0)
+        0xd51bd040 => b.cpu.tpidr_el0 = v
+        0xd53b4200 => set_reg(mut b.cpu, d, b.cpu.pstate & NZCV)
+        0xd51b4200 => b.cpu.pstate = (b.cpu.pstate & ~NZCV) | (v & NZCV)
+        0xd53be000 | 0xd53be020 | 0xd53be040 => {
+            let permission = if op == 0xd53be000 { 3u64 } else if op == 0xd53be020 { 1u64 } else { 2u64 }
+            if user(b.cpu) && (b.cpu.cntkctl & permission) == 0 {
+                b.cpu.esr = trapped_system(i)
+                return vector(mut b.cpu, pc, false)
+            }
+            set_reg(mut b.cpu, d, if op == 0xd53be000 { 1000000u64 } else { b.devices.clock })
+        }
+        _ => return privileged_system(mut b, i, next, v)?
+    }
+    next
+}
+
+priv fn privileged_system(mut b: Board, i: u32, next: u64, v: u64) -> u64 fails { Fault } {
+    let op = i & ~31u32
+    let immediate = i & 0xfffff0ff
+    let daif = immediate == 0xd50340df || immediate == 0xd50340ff
+    if user(b.cpu) {
+        if daif || op == 0xd53b4220 || op == 0xd51b4220 {
+            b.cpu.esr = trapped_system(i)
+            let pc = b.cpu.pc
+            return vector(mut b.cpu, pc, false)
+        }
+        fail Fault.Unsupported
+    }
+    let imm = ((i >> 8) & 15).to_u64()
+    match i {
+        0xd4000002 | 0xd4000003 => {
+            if (b.cpu.x[0] & 0xffffffff) != 0x84000008 { fail Fault.Unsupported }
+            b.cpu.stopped = 2
+        }
+        0xd69f03e0 => {
+            let mode = b.cpu.spsr & 31
+            if mode != 0 && mode != 4 && mode != 5 { fail Fault.Unsupported }
+            b.cpu.pstate = b.cpu.spsr & (NZCV | DAIF | 5)
+            return b.cpu.elr
+        }
+        0xd50040bf | 0xd50041bf => b.cpu.pstate = (b.cpu.pstate & ~1u64) | imm
+        0xd508871f | 0xd508831f | 0xd508751f | 0xd508711f => {}
+        _ => {
+            if immediate == 0xd50340df { b.cpu.pstate |= imm << 6 }
+            else if immediate == 0xd50340ff { b.cpu.pstate &= ~(imm << 6) }
+            else {
+                match i & ~0x41fu32 {
+                    0xd5088320 | 0xd5088340 | 0xd5088360 | 0xd50883a0 | 0xd50883e0 => {}
+                    _ => system_register(mut b, op, i & 31, v)?
+                }
+            }
+        }
+    }
+    next
+}
+
+priv fn system_register(mut b: Board, op: u32, d: u32, v: u64) fails { Fault } {
+    match op {
+        0xd50b7b20 | 0xd50b7520 => {}
+        0xd5381000 => set_reg(mut b.cpu, d, b.cpu.sctlr)
+        0xd5181000 => b.cpu.sctlr = v
+        0xd5382000 => set_reg(mut b.cpu, d, b.cpu.ttbr)
+        0xd5182000 => b.cpu.ttbr = v
+        0xd5382020 => set_reg(mut b.cpu, d, 0)
+        0xd5182020 => if v != 0 { fail Fault.Unsupported }
+        0xd5382040 => set_reg(mut b.cpu, d, b.cpu.tcr)
+        0xd5182040 => b.cpu.tcr = v
+        0xd5384000 => set_reg(mut b.cpu, d, b.cpu.spsr)
+        0xd5184000 => b.cpu.spsr = v
+        0xd5384020 => set_reg(mut b.cpu, d, b.cpu.elr)
+        0xd5184020 => b.cpu.elr = v
+        0xd5384100 => set_reg(mut b.cpu, d, b.cpu.sp[0])
+        0xd5184100 => b.cpu.sp[0] = v
+        0xd5384200 => set_reg(mut b.cpu, d, b.cpu.pstate & 1)
+        0xd5184200 => b.cpu.pstate = (b.cpu.pstate & ~1u64) | (v & 1)
+        0xd5384240 => set_reg(mut b.cpu, d, 4)
+        0xd5385200 => set_reg(mut b.cpu, d, b.cpu.esr)
+        0xd5185200 => b.cpu.esr = v
+        0xd5386000 => set_reg(mut b.cpu, d, b.cpu.far)
+        0xd5186000 => b.cpu.far = v
+        0xd538a200 => set_reg(mut b.cpu, d, b.cpu.mair)
+        0xd518a200 => b.cpu.mair = v
+        0xd538c000 => set_reg(mut b.cpu, d, b.cpu.vbar)
+        0xd518c000 => b.cpu.vbar = v & ~2047u64
+        0xd538d080 => set_reg(mut b.cpu, d, b.cpu.tpidr_el1)
+        0xd518d080 => b.cpu.tpidr_el1 = v
+        0xd538e100 => set_reg(mut b.cpu, d, b.cpu.cntkctl)
+        0xd518e100 => b.cpu.cntkctl = v
+        0xd53b4220 => set_reg(mut b.cpu, d, b.cpu.pstate & DAIF)
+        0xd51b4220 => b.cpu.pstate = (b.cpu.pstate & ~DAIF) | (v & DAIF)
+        0xd53be200 => set_reg(mut b.cpu, d, b.devices.compare.wrapping_sub(b.devices.clock) & 0xffffffff)
+        0xd51be200 => b.devices.compare = b.devices.clock.wrapping_add(sign(v, 32))
+        0xd53be220 => set_reg(mut b.cpu, d, b.devices.ctl | (if expired(b.devices) { 4u64 } else { 0u64 }))
+        0xd51be220 => b.devices.ctl = v & 3
+        0xd53be240 => set_reg(mut b.cpu, d, b.devices.compare)
+        0xd51be240 => b.devices.compare = v
+        _ => fail Fault.Unsupported
+    }
+}

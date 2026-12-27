@@ -1,0 +1,81 @@
+namespace machine
+
+test "pair transfers update SP and signed loads extend to register width" {
+    let b = Board {}
+    let ram: [u8; 32] = [0; 32]
+    b.cpu.sp[0] = BASE + 16
+    b.cpu.x[0] = 0x8877665544332280
+    b.cpu.x[1] = 0xabcdef
+    transfer(mut b, mut ram, 0xa9bf07e0)?
+    assert b.cpu.sp[0] == BASE
+    assert fetch(b.cpu, ram, BASE)? == 0x44332280
+    transfer(mut b, mut ram, 0x39c003e4)?
+    assert b.cpu.x[4] == 0xffffff80
+    transfer(mut b, mut ram, 0xa8c10fe2)?
+    assert b.cpu.sp[0] == BASE + 16
+    assert b.cpu.x[2] == b.cpu.x[0]
+    assert b.cpu.x[3] == b.cpu.x[1]
+}
+
+test "a split store validates the second page before modifying the first" {
+    let b = Board {}
+    let ram: [u8; 4096] = [0; 4096]
+    ram[4095] = 17
+    let fault = try data(mut b, mut ram, BASE + 4095, 2, .Some(0xffff))
+    assert fault is .Err(.Abort { access: .Write, va, status: 16 }) && va == BASE + 4096
+    assert ram[4095] == 17
+}
+
+test "translation honours inherited restrictions and non-contiguous pages" {
+    let b = Board {}
+    let ram: [u8; 20480] = [0; 20480]
+    let _ = data(mut b, mut ram, BASE, 8, .Some(BASE + 0x1003))?
+    let _ = data(mut b, mut ram, BASE + 4096, 8, .Some(BASE + 0x2003))?
+    let _ = data(mut b, mut ram, BASE + 8192, 8, .Some(BASE + 0x4443))?
+    let _ = data(mut b, mut ram, BASE + 8200, 8, .Some(BASE + 0x3443))?
+    b.cpu.ttbr = BASE
+    b.cpu.tcr = 25
+    b.cpu.sctlr = 1
+    let _ = data(mut b, mut ram, 4094, 4, .Some(0x88776655))?
+    assert ram[20479] == 0x66 && ram[12288] == 0x77
+    assert data(mut b, mut ram, 4094, 4, .None)? == 0x88776655
+    ram[7] = 0x40
+    let denied = try translate(b.cpu, ram, 0, .Write)
+    assert denied is .Err(.Abort { access: .Write, va: 0, status: 15 })
+}
+
+test "alignment precedes translation and physical bounds never wrap" {
+    let b = Board {}
+    let ram: [u8; 3] = [0; 3]
+    b.cpu.sctlr = 3
+    let pc = try fetch(b.cpu, ram, 1)
+    assert pc is .Err(.PcAlignment)
+    let unaligned = try data(mut b, mut ram, 1, 8, .None)
+    assert unaligned is .Err(.Abort { access: .Read, va: 1, status: 33 })
+    let invalid = try fetch(b.cpu, ram, 0)
+    assert invalid is .Err(.UnsupportedTranslation)
+    b.cpu.sctlr = 0
+    let short = try fetch(b.cpu, ram, BASE)
+    assert short is .Err(.Abort { access: .Fetch, status: 16, .. })
+    let high = try data(mut b, mut ram, std.u64.MAX, 8, .None)
+    assert high is .Err(.Abort { access: .Read, status: 16, .. })
+}
+
+test "literal, scaled and signed register offsets use wrapping addresses" {
+    let b = Board {}
+    let ram: [u8; 16] = [0; 16]
+    b.cpu.pc = BASE + 8
+    b.cpu.x[0] = BASE
+    b.cpu.x[1] = 0x80000001
+    transfer(mut b, mut ram, 0xb9000401)?
+    transfer(mut b, mut ram, 0x98ffffe2)?
+    assert b.cpu.x[2] == 0xffffffff80000001
+    b.cpu.x[0] = BASE + 8
+    b.cpu.x[1] = 0xffffffff
+    transfer(mut b, mut ram, 0xb861d803)?
+    assert b.cpu.x[3] == 0x80000001
+    b.cpu.x[0] = 0
+    let failed = try transfer(mut b, mut ram, 0xf85f8c02)
+    assert failed is .Err(.Abort { access: .Read, va, .. }) && va == std.u64.MAX - 7
+    assert b.cpu.x[0] == 0
+}

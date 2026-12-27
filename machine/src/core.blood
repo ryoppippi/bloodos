@@ -1,0 +1,121 @@
+namespace machine
+
+priv const IRQ_MASK: u64 = 0x80
+
+priv fn reset(mut b: Board, entry: u32) {
+    b.cpu = Cpu { pc: entry.to_u64(), pstate: DAIF | 5 }
+    b.devices = Devices {}
+}
+
+priv fn abort(mut c: Cpu, access: Access, va: u64, status: u64) {
+    let fetch_fault = access == .Fetch
+    if fetch_fault && !user(c) && va == c.vbar.wrapping_add(0x200) && (c.pstate & 1) != 0 {
+        c.stopped = 4
+        return
+    }
+    let origin = if user(c) { 0u64 } else { 1u64 }
+    let ec = (if fetch_fault { 0x20u64 } else { 0x24u64 }) + origin
+    let writing = if access == .Write { 1u64 << 6 } else { 0u64 }
+    c.esr = (ec << 26) | (1u64 << 25) | writing | status
+    c.far = va
+    let pc = c.pc
+    c.pc = vector(mut c, pc, false)
+}
+
+priv fn branch(mut b: Board, i: u32, next: u64) -> u64 fails { Fault } {
+    let pc = b.cpu.pc
+    let d = i & 31
+    let n = (i >> 5) & 31
+    if (i & 0x7c000000) == 0x14000000 {
+        if (i >> 31) != 0 { b.cpu.x[30] = next }
+        return pc.wrapping_add(sign((i & 0x03ffffff).to_u64(), 26) << 2)
+    }
+    let offset = sign(((i >> 5) & 0x7ffff).to_u64(), 19) << 2
+    if (i & 0xff000010) == 0x54000000 {
+        return if condition(b.cpu, i & 15) { pc.wrapping_add(offset) } else { next }
+    }
+    let nonzero = ((i >> 24) & 1) != 0
+    if (i & 0x7e000000) == 0x34000000 {
+        let width = if (i >> 31) == 0 { 32u32 } else { 64u32 }
+        let value = reg(b.cpu, d) & mask(width)
+        return if (value != 0) == nonzero { pc.wrapping_add(offset) } else { next }
+    }
+    if (i & 0x7e000000) == 0x36000000 {
+        let bit = ((i >> 26) & 32) | ((i >> 19) & 31)
+        if (((reg(b.cpu, d) >> bit) & 1) != 0) == nonzero {
+            return pc.wrapping_add(sign(((i >> 5) & 0x3fff).to_u64(), 14) << 2)
+        }
+        return next
+    }
+    let op = i & 0xfffffc1f
+    if op == 0xd61f0000 || op == 0xd63f0000 || op == 0xd65f0000 {
+        let target = reg(b.cpu, n)
+        if op == 0xd63f0000 { b.cpu.x[30] = next }
+        return target
+    }
+    system(mut b, i, next)?
+}
+
+priv fn cycle(mut b: Board, mut ram: [u8]) -> u64 fails { Fault } {
+    let pc = b.cpu.pc
+    b.cpu.instruction = 0
+    let i = fetch(b.cpu, ram, pc)?
+    b.cpu.instruction = i
+    let next = pc.wrapping_add(4)
+    match (i >> 25) & 15 {
+        4 | 6 | 12 | 14 => transfer(mut b, mut ram, i)?
+        5 | 8 | 9 | 13 => integer(mut b.cpu, i)?
+        10 | 11 => return branch(mut b, i, next)?
+        _ => fail .Unsupported
+    }
+    next
+}
+
+priv fn attempt(mut b: Board, mut ram: [u8]) {
+    let next = cycle(mut b, mut ram) catch {
+        Fault.Unsupported => {
+            if user(b.cpu) {
+                b.cpu.esr = 1u64 << 25
+                let pc = b.cpu.pc
+                b.cpu.pc = vector(mut b.cpu, pc, false)
+            } else { b.cpu.stopped = 3 }
+            return
+        }
+        Fault.UnsupportedTranslation => { b.cpu.stopped = 3; return }
+        Fault.PcAlignment => {
+            b.cpu.esr = (0x22u64 << 26) | (1u64 << 25)
+            b.cpu.far = b.cpu.pc
+            let pc = b.cpu.pc
+            b.cpu.pc = vector(mut b.cpu, pc, false)
+            return
+        }
+        Fault.Abort { access, va, status } => {
+            abort(mut b.cpu, access, va, status)
+            return
+        }
+    }
+    b.cpu.pc = next
+}
+
+priv fn run_until_output(mut b: Board, mut ram: [u8], mut remaining: u32) -> u32 {
+    while remaining != 0 && b.cpu.stopped == 0 {
+        if b.cpu.waiting {
+            if !wake(mut b.devices) { return 1 }
+            b.cpu.waiting = false
+        }
+        if (b.cpu.pstate & IRQ_MASK) == 0 {
+            let irq = pending(b.devices)
+            if irq != 1023 {
+                let pc = b.cpu.pc
+                b.cpu.pc = vector(mut b.cpu, pc, true)
+                if irq == 30 { b.devices.ticks = b.devices.ticks.wrapping_add(1) }
+            }
+        }
+        b.devices.clock = b.devices.clock.wrapping_add(1)
+        remaining -= 1
+        attempt(mut b, mut ram)
+        if b.devices.output != 0 { break }
+    }
+    if b.cpu.waiting && !can_wake(b.devices) { return 1 }
+    b.cpu.stopped
+}

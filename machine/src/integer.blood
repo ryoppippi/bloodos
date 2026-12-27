@@ -1,0 +1,224 @@
+namespace machine
+
+priv fn condition(c: Cpu, cond: u32) -> bool {
+    let n = (c.pstate & 0x80000000) != 0
+    let z = (c.pstate & 0x40000000) != 0
+    let carry = (c.pstate & 0x20000000) != 0
+    let v = (c.pstate & 0x10000000) != 0
+    let yes = match cond >> 1 {
+        0 => z
+        1 => carry
+        2 => n
+        3 => v
+        4 => carry && !z
+        5 => n == v
+        6 => !z && n == v
+        _ => return true
+    }
+    yes != ((cond & 1) != 0)
+}
+
+priv fn flags(mut c: Cpu, value: u64, width: u32, carry: bool, overflow: bool) {
+    c.pstate = (c.pstate & ~NZCV) | ((value >> (width - 1)) << 31)
+    if value == 0 { c.pstate |= 0x40000000 }
+    if carry { c.pstate |= 0x20000000 }
+    if overflow { c.pstate |= 0x10000000 }
+}
+
+priv fn add(mut c: Cpu, left: u64, right: u64, i: u32, width: u32, carry: bool) -> u64 {
+    let bits = mask(width)
+    let a = left & bits
+    let b = (if (i & 0x40000000) != 0 { ~right } else { right }) & bits
+    let value = a.wrapping_add(b).wrapping_add(if carry { 1 } else { 0 }) & bits
+    if (i & 0x20000000) != 0 {
+        let overflow = ((a ^ value) & (b ^ value)) >> (width - 1) != 0
+        flags(mut c, value, width, value < a || (carry && value == a), overflow)
+    }
+    value
+}
+
+priv fn rotate(x: u64, count: u32, width: u32) -> u64 {
+    if count == 0 { x } else { ((x >> count) | (x << (width - count))) & mask(width) }
+}
+
+priv fn shift(input: u64, kind: u32, count: u32, width: u32) -> u64 fails { Fault } {
+    if count >= width { fail .Unsupported }
+    let x = input & mask(width)
+    match kind {
+        0 => (x << count) & mask(width)
+        1 => x >> count
+        2 => sign(x >> count, width - count) & mask(width)
+        _ => rotate(x, count, width)
+    }
+}
+
+priv fn logical_mask(i: u32, width: u32) -> u64 fails { Fault } {
+    let s = (i >> 10) & 63
+    let code = ((i >> 16) & 64) | (~s & 63)
+    if code < 2 { fail .Unsupported }
+    let len = 1u32 << (31 - code.leading_zeros())
+    let ones = (s & (len - 1)) + 1
+    if len > width || ones == len { fail .Unsupported }
+    let value = rotate(mask(ones), (i >> 16) & (len - 1), len)
+    while len < width {
+        value |= value << len
+        len *= 2
+    }
+    value
+}
+
+priv fn signed_div(a: u64, b: u64) -> u64 {
+    let left = if a >> 63 == 0 { a } else { 0u64.wrapping_sub(a) }
+    let right = if b >> 63 == 0 { b } else { 0u64.wrapping_sub(b) }
+    let quotient = left / right
+    if (a ^ b) >> 63 == 0 { quotient } else { 0u64.wrapping_sub(quotient) }
+}
+
+priv fn multiply_high(a: u64, b: u64, signed: bool) -> u64 {
+    let lo = mask(32)
+    let al = a & lo
+    let ah = a >> 32
+    let bl = b & lo
+    let bh = b >> 32
+    let mid = ah * bl + ((al * bl) >> 32)
+    let high = ah * bh + (mid >> 32) + (((mid & lo) + al * bh) >> 32)
+    if signed {
+        if a >> 63 != 0 { high = high.wrapping_sub(b) }
+        if b >> 63 != 0 { high = high.wrapping_sub(a) }
+    }
+    high
+}
+
+priv fn reverse_or_count(a: u64, count: u32, width: u32) -> u64 fails { Fault } {
+    match count {
+        0 => a.reverse_bits() >> (64 - width)
+        1 => ((a & 0x00ff00ff00ff00ff) << 8) | ((a & 0xff00ff00ff00ff00) >> 8)
+        2 => rotate(a.swap_bytes(), 32, 64)
+        3 if width == 64 => a.swap_bytes()
+        4 => a.leading_zeros() - (64 - width.to_u64())
+        5 => {
+            let x = if a >> (width - 1) == 0 { a } else { ~a & mask(width) }
+            x.leading_zeros() - (65 - width.to_u64())
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn integer(mut c: Cpu, i: u32) fails { Fault } {
+    let d = i & 31
+    let n = (i >> 5) & 31
+    let m = (i >> 16) & 31
+    let width = if i >> 31 == 0 { 32u32 } else { 64u32 }
+    let bits = mask(width)
+    let a = reg(c, n) & bits
+    let b = reg(c, m) & bits
+    let op = (i >> 29) & 3
+    let k = (i >> 22) & 3
+    let count = (i >> 10) & 63
+    let r = (i >> 16) & 63
+    let sp = false
+    let value = if (i & 0x1f000000) == 0x10000000 {
+        let offset = sign((((i >> 5) & 0x7ffff) << 2 | op).to_u64(), 21)
+        let addr = if width == 64 {
+            (c.pc & ~4095u64).wrapping_add(offset << 12)
+        } else { c.pc.wrapping_add(offset) }
+        set_reg(mut c, d, addr)
+        return
+    } else if (i & 0x1f800000) == 0x12800000 {
+        let pos = ((i >> 21) & 3) * 16
+        if pos >= width { fail .Unsupported }
+        let imm = ((i >> 5) & 0xffff).to_u64() << pos
+        match op {
+            0 => ~imm
+            2 => imm
+            3 => (reg(c, d) & ~(0xffffu64 << pos)) | imm
+            _ => fail .Unsupported
+        }
+    } else if (i & 0x1f800000) == 0x11000000 {
+        sp = (op & 1) == 0
+        let imm = ((i >> 10) & 4095).to_u64() << (k * 12)
+        let left = base(c, n)
+        add(mut c, left, imm, i, width, op >= 2)
+    } else if (i & 0x1f200000) == 0x0b000000 && k != 3 {
+        let right = shift(b, k, count, width)?
+        add(mut c, a, right, i, width, op >= 2)
+    } else if (i & 0x1fe00000) == 0x0b200000 {
+        sp = (op & 1) == 0
+        let ext = (i >> 13) & 7
+        let len = 8u32 << (ext & 3)
+        if (count & 7) > 4 { fail .Unsupported }
+        let right = if ext < 4 { b & mask(len) } else { sign(b, len) }
+        let left = base(c, n)
+        add(mut c, left, right << (count & 7), i, width, op >= 2)
+    } else if (i & 0x1fe0fc00) == 0x1a000000 {
+        let carry = (c.pstate & 0x20000000) != 0
+        add(mut c, a, b, i, width, carry)
+    } else if (i & 0x3fe00410) == 0x3a400000 {
+        if condition(c, (i >> 12) & 15) {
+            let right = if (i & 0x800) != 0 { m.to_u64() } else { b }
+            let _ = add(mut c, a, right, i, width, op >= 2)
+        } else {
+            c.pstate = (c.pstate & ~NZCV) | ((i & 15).to_u64() << 28)
+        }
+        return
+    } else if (i & 0x3fe00800) == 0x1a800000 {
+        if condition(c, (i >> 12) & 15) { a }
+        else { (if op == 2 { ~b } else { b }).wrapping_add(((i >> 10) & 1).to_u64()) }
+    } else if (i & 0x1f000000) == 0x0a000000 || (i & 0x1f800000) == 0x12000000 {
+        let right = if (i & 0x10000000) != 0 {
+            sp = op != 3
+            logical_mask(i, width)?
+        } else {
+            let shifted = shift(b, k, count, width)?
+            if (i & 0x200000) != 0 { shifted ^ bits } else { shifted }
+        }
+        match op {
+            0 => a & right
+            1 => a | right
+            2 => a ^ right
+            _ => {
+                flags(mut c, a & right, width, false, false)
+                a & right
+            }
+        }
+    } else if (i & 0x1f800000) == 0x13000000 {
+        if k != i >> 31 || count >= width || r >= width || op == 3 { fail .Unsupported }
+        let src = if count >= r { a >> r } else { a }
+        let pos = if count >= r { 0u32 } else { width - r }
+        let len = if count >= r { count - r + 1 } else { count + 1 }
+        let field = mask(len)
+        match op {
+            0 => sign(src, len) << pos
+            1 => (reg(c, d) & ~(field << pos)) | ((src & field) << pos)
+            _ => (src & field) << pos
+        }
+    } else if (i & 0x7fa00000) == 0x13800000 && (k & 1) == i >> 31 && count < width {
+        if count == 0 { b } else { (a << (width - count)) | (b >> count) }
+    } else if (i & 0x7fe00000) == 0x1ac00000 {
+        match count {
+            2 | 3 if b == 0 => 0u64
+            2 => a / b
+            3 => signed_div(sign(a, width), sign(b, width))
+            8 | 9 | 10 | 11 => shift(a, count & 3, (b & (width - 1).to_u64()).to_u32(), width)?
+            _ => fail .Unsupported
+        }
+    } else if (i & 0x7fff0000) == 0x5ac00000 {
+        reverse_or_count(a, count, width)?
+    } else if (i & 0x7f000000) == 0x1b000000 {
+        let acc = reg(c, count & 31)
+        let kind = (i >> 21) & 7
+        let product = match kind {
+            0 => a.wrapping_mul(b)
+            1 if width == 64 => sign(a, 32).wrapping_mul(sign(b, 32))
+            5 if width == 64 => (a & mask(32)) * (b & mask(32))
+            2 | 6 if width == 64 && (i & 0xfc00) == 0x7c00 => {
+                set_reg(mut c, d, multiply_high(a, b, kind == 2))
+                return
+            }
+            _ => fail .Unsupported
+        }
+        if (i & 0x8000) == 0 { acc.wrapping_add(product) } else { acc.wrapping_sub(product) }
+    } else { fail .Unsupported }
+    if sp { set_base(mut c, d, value & bits) }
+    else { set_reg(mut c, d, value & bits) }
+}

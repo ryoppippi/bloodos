@@ -1,0 +1,37 @@
+namespace machine
+
+@export("state_size")
+pub fn state_size() -> u32 { std.mem.size_of<Board>().to_u32() }
+
+@export("boot")
+pub fn boot(mut b: Board, entry: u32) { reset(mut b, entry) }
+
+@export("step")
+pub fn step(mut b: Board, mut ram: [u8], budget: u32) -> u32 {
+    let remaining = if budget > 1000000 { 1000000u32 } else { budget }
+    let status = run_until_output(mut b, mut ram, mut remaining)
+    let output = b.devices.output
+    if output == 0 { return status }
+    b.devices.output = 0
+    // A biased count keeps every byte, including NUL, distinct from a stop code.
+    ((remaining + 1) << 8) | (output & 255)
+}
+
+@export("rx")
+pub fn rx(mut b: Board, byte: u32) -> u32 {
+    if receive(mut b.devices, (byte & 0xff).to_u8()) { 1 } else { 0 }
+}
+
+@export("pc")
+pub fn pc(b: Board) -> u32 { (b.cpu.pc & 0xffffffff).to_u32() }
+
+@export("instruction")
+pub fn instruction(b: Board) -> u32 { b.cpu.instruction }
+
+@export("ticks")
+pub fn ticks(b: Board) -> u32 { b.devices.ticks }
+
+@export("el")
+pub fn el(b: Board) -> u32 { if user(b.cpu) { 0 } else { 1 } }
+
+pub fn main() {}

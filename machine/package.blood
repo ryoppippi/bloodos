@@ -1,0 +1,7 @@
+Package {
+    name: "machine"
+    src: "src"
+    ffi: Ffi {
+        symbols: ["step", "state_size", "boot", "rx", "pc", "el", "instruction", "ticks"]
+    }
+}

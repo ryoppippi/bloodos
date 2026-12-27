@@ -1,0 +1,72 @@
+namespace machine
+
+test "carry and signed overflow are independent at both widths" {
+    let c = Cpu { pstate: 0x200003c5 }
+    c.x[1] = 0x7fffffffffffffff
+    integer(mut c, 0xba020020)?
+    assert c.x[0] == 0x8000000000000000
+    assert c.pstate == 0x900003c5
+    c.x[2] = std.u64.MAX
+    c.pstate |= 0x20000000
+    integer(mut c, 0xba020020)?
+    assert c.x[0] == c.x[1]
+    assert c.pstate == 0x200003c5
+    integer(mut c, 0x31000420)?
+    assert c.x[0] == 0
+    assert c.pstate == 0x600003c5
+    integer(mut c, 0x6b020020)?
+    assert c.pstate == 0x600003c5
+}
+
+test "signed division and high products handle extreme operands" {
+    let c = Cpu {}
+    c.x[1] = 0x8000000000000000
+    c.x[2] = std.u64.MAX
+    integer(mut c, 0x9ac20c20)?
+    assert c.x[0] == c.x[1]
+    integer(mut c, 0x9b427c20)?
+    assert c.x[0] == 0
+    integer(mut c, 0x9bc27c20)?
+    assert c.x[0] == 0x7fffffffffffffff
+    c.x[1] = std.u64.MAX
+    integer(mut c, 0x9bc27c20)?
+    assert c.x[0] == 0xfffffffffffffffe
+    c.x[2] = 0
+    integer(mut c, 0x9ac20c20)?
+    assert c.x[0] == 0
+}
+
+test "rotations and arithmetic shifts respect the register width" {
+    let c = Cpu {}
+    c.x[1] = 0xffffffff80000001
+    c.x[2] = 32
+    integer(mut c, 0x1ac22c20)?
+    assert c.x[0] == 0x80000001
+    c.x[2] = std.u64.MAX
+    integer(mut c, 0x1ac22c20)?
+    assert c.x[0] == 3
+    integer(mut c, 0x1ac22820)?
+    assert c.x[0] == 0xffffffff
+    assert logical_mask(0x0040f800, 64)? == 0x7fffffffffffffff
+    assert logical_mask(0x0001f000, 32)? == 0xaaaaaaaa
+}
+
+test "only non-flagging immediate adds write the selected stack pointer" {
+    let c = Cpu { pstate: 5 }
+    integer(mut c, 0x910007ff)?
+    assert c.sp[0] == 0 && c.sp[1] == 1
+    integer(mut c, 0xf10007ff)?
+    assert c.sp[1] == 1 && c.pstate == 0x60000005
+    assert condition(c, 0) && !condition(c, 1)
+    assert condition(c, 14) && condition(c, 15)
+}
+
+test "reserved encodings fail before changing state" {
+    let c = Cpu { pstate: 5 }
+    c.x[0] = 123
+    for i in [0x52c00000u32, 0x0bc00000, 0x0b201400, 0x12400000, 0x1200fc00, 0x13008000, 0x5ac00c00, 0x9b400000] {
+        let result = try integer(mut c, i)
+        assert result is .Err(.Unsupported)
+        assert c.x[0] == 123 && c.pstate == 5
+    }
+}
