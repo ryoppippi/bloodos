@@ -25,7 +25,7 @@ _start:
     str x1, [x0, #16]
     mov x0, #0x4ff
     msr mair_el1, x0
-    ldr x0, =0x803519
+    ldr x0, =0x80993519
     msr tcr_el1, x0
     dsb ishst
     tlbi vmalle1is
@@ -93,6 +93,10 @@ user:
     mov x8, #0x40000000
     ldr x9, [x8]
     mov x8, #0x3000
+    ldr x9, [x8]
+    mov x8, #0x8000000000
+    ldr x9, [x8]
+    mov x8, #-4096
     ldr x9, [x8]
     mov x8, #0x2000
     br x8

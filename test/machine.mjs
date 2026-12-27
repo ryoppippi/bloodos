@@ -83,13 +83,13 @@ test('the same guest echoes edited serial input byte for byte on QEMU and Wasm',
   assert.deepEqual(Buffer.from(serial), readFileSync('build/serial.log'))
 })
 
-test('QEMU and Wasm agree on the syndrome, saved PC and fault address of five exceptions', () => {
+test('QEMU and Wasm agree on the syndrome, saved PC and fault address of seven exceptions', () => {
   const serial = []
   const cpu = createMachine(wasm, readFileSync('build/exceptions.elf'), byte => serial.push(byte))
   assert.equal(drive(cpu), 2)
   assert.equal(cpu.ticks(), 0)
   const expected = readFileSync('build/exceptions.log', 'ascii')
-  assert.equal(expected.trim().split('\n').length, 5)
+  assert.equal(expected.trim().split('\n').length, 7)
   assert.equal(Buffer.from(serial).toString('ascii'), expected)
 })
 

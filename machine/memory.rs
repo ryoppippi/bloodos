@@ -18,7 +18,7 @@ impl Machine {
             return Err(Fault::Unsupported);
         }
         if va >> 39 != 0 {
-            return Err(fault(1));
+            return Err(fault(4));
         }
         if cpu.tcr & 0x80 != 0 {
             return Err(fault(5));

@@ -76,7 +76,7 @@ fn faults_preserve_address_origin_and_access() {
     m.code(0xc00, 0xf9400020);
     m.cpu.x[1] = 1 << 39;
     assert_eq!(m.run(1), 0);
-    assert_eq!(m.cpu.esr, 0x9600_0001);
+    assert_eq!(m.cpu.esr, 0x9600_0004);
     assert_eq!(m.cpu.far, 1 << 39);
     assert_eq!(m.cpu.pc, BASE + 0xa00);
 }
@@ -331,4 +331,17 @@ fn user_breakpoint_reaches_el1_with_a_syndrome() {
     assert_eq!(m.cpu.pc, BASE + 0xc00);
     assert_eq!(m.cpu.elr, BASE);
     assert_eq!(m.cpu.esr, 0xf200_000b);
+}
+
+#[test]
+fn neighbouring_priority_bytes_leave_the_timer_priority_intact() {
+    let mut m = machine();
+    let devices = &mut m.devices;
+    devices.mmio(0x0800_041c, 4, Some(0x0080_0000)).unwrap();
+    for (pa, size) in [(0x0800_041c, 1), (0x0800_041d, 1), (0x0800_041c, 2)] {
+        let _ = devices.mmio(pa, size, Some(0));
+        assert_eq!(devices.mmio(0x0800_041e, 1, None), Some(0x80));
+    }
+    devices.mmio(0x0800_041e, 1, Some(0x40)).unwrap();
+    assert_eq!(devices.mmio(0x0800_041e, 1, None), Some(0x40));
 }
