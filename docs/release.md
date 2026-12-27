@@ -50,6 +50,6 @@ The checksums let you detect accidental changes. They do not establish who produ
 
 ## Before a public release
 
-Review the full history for material that should remain private. Confirm the project's licence and review the [third-party notices](../web/THIRD_PARTY_NOTICES.txt). These notices apply to the named components. They do not select a licence for BloodOS. Keep snapshots and transcripts private unless their contents have been reviewed.
+Review the full history for material that should remain private. Both the HTML and ZIP include the [MIT licence](../LICENSE) for BloodOS and [third-party notices](../web/THIRD_PARTY_NOTICES.txt) for the bundled components. Keep snapshots and transcripts private unless their contents have been reviewed.
 
 Use a copy of the generated offline file for a static demo. The lab and HTTP bridge are local development tools. Neither belongs on a public network. See [host boundaries](design.md#host-boundaries).

@@ -8,8 +8,8 @@ function embed(marker, value) {
   html = html.replace(marker, () => value)
 }
 
-const notices = readFileSync('web/THIRD_PARTY_NOTICES.txt', 'utf8')
-if (notices.includes('--')) throw new Error('Invalid comment in third-party notices')
+const notices = ['LICENSE', 'web/THIRD_PARTY_NOTICES.txt'].map(file => readFileSync(file, 'utf8')).join('\n')
+if (notices.includes('--')) throw new Error('Invalid comment in licence notices')
 embed('<!--__NOTICES__-->', '<!--\n' + notices + '-->')
 
 const loader = readFileSync('web/vm.mjs', 'utf8').replace(/^export function createMachine/, 'function createMachine')

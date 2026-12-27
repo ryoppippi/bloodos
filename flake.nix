@@ -151,6 +151,7 @@
             cp build/machine.wasm "$out/"
           '';
           web = pkgs.runCommand "bloodos-web" { nativeBuildInputs = [ pkgs.nodejs_24 ]; } ''
+            cp ${./LICENSE} LICENSE
             cp -R ${./web} web
             cp -R ${exampleSources}/examples examples
             mkdir -p build "$out"
@@ -249,6 +250,7 @@
                 chmod -R u+w bloodos
                 cp ${samples}/{hello,upper}.elf bloodos/build/
                 cp -R ${exampleSources}/examples bloodos/
+                cp ${./LICENSE} bloodos/LICENSE
                 cp ${./web/THIRD_PARTY_NOTICES.txt} bloodos/web/THIRD_PARTY_NOTICES.txt
                 cp ${rust}/share/doc/rust/COPYRIGHT-library.html bloodos/
                 cp ${./QUICKSTART.md} bloodos/README.md

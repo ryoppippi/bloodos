@@ -20,6 +20,10 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 const html = readFileSync('build/bloodos.html', 'utf8')
+for (const file of ['LICENSE', 'web/THIRD_PARTY_NOTICES.txt']) {
+  const text = readFileSync(file, 'utf8')
+  assert.ok(text.includes('MIT License') && html.includes(text), 'Missing notice from ' + file)
+}
 const images = {
   'kernel.elf': html.match(/var KERNEL_IMAGE = '([^']+)'/)[1],
   'machine.wasm': html.match(/var MACHINE_IMAGE = '([^']+)'/)[1],

@@ -38,4 +38,4 @@ printf 'cat note\nhalt\n' | node cli/main.mjs shell --restore first.bfs
 
 The archive includes example sources, the SDK and the launcher. Compilation requires the Blood 0.0.24 compiler, Clang 21 and ld.lld 21 on PATH. See [the SDK](sdk/README.md) or use `nix run . -- lab` from the [source checkout](https://github.com/x-ryoppippi/bloodos) for the pinned tools and local browser compiler.
 
-Use trusted sources and binaries. This is an experimental OS. Snapshots contain the file data in clear and omit processes and console history. See [third-party notices](web/THIRD_PARTY_NOTICES.txt) for the bundled components.
+Use trusted sources and binaries. This is an experimental OS. Snapshots contain the file data in clear and omit processes and console history. BloodOS uses the [MIT licence](LICENSE). See [third-party notices](web/THIRD_PARTY_NOTICES.txt) for the bundled components.
