@@ -1,0 +1,52 @@
+namespace kernel
+
+priv fn check_frames(before: u64, extra: u64, after: u64, expected: [u64], restored: u64) {
+    let frames = Frames { used: before }
+    let result = reserve_image(mut frames, extra)
+    assert frames.used == after
+    // The generator appends a sentinel so the rejected case has a typed array.
+    let count = expected.len() - 1
+    let .Some(space) = result else { assert count == 0; return }
+    assert space.count == count
+    assert std.slice.eq<u64>(space.pages[..count], expected[..count])
+    release(mut frames, move space)
+    assert frames.used == restored && restored == before
+}
+
+priv fn check_image(bytes: u64, length: u64, flags: u64, address: u64, offset: u64,
+    extent: u64, entry: u64, size: u64, pages: u64) {
+    let image = fixture()
+    field(mut image, 24, entry, 8)
+    field(mut image, 96, bytes, 8)
+    field(mut image, 104, length, 8)
+    field(mut image, 124, flags, 4)
+    field(mut image, 128, offset, 8)
+    field(mut image, 136, address, 8)
+    field(mut image, 144, address, 8)
+    field(mut image, 160, extent, 8)
+    let .Some(program) = decode_program(image, size) else { assert pages == 0; return }
+    assert pages > 0 && program.pages == pages && program.entry == entry
+}
+
+priv fn check_descriptors(flags: u64, expected: [u64]) {
+    assert expected.len() == 64
+    for i in 0..64u64 {
+        assert program_entry(POOL + i * PAGE, flags) == expected[i]
+    }
+}
+
+priv fn check_io(mut pipe: Pipe, writes: bool, expected: [u64], head: u64, size: u64) {
+    for i in 0..expected.len() {
+        if writes {
+            let ok = pipe_give(mut pipe, ((i * 73) % 256).to_u8())
+            assert ok == (expected[i] == 1)
+        } else {
+            let got = match pipe_take(mut pipe) {
+                .Some(byte) => byte.to_u64()
+                .None => kernel.abi.EOF
+            }
+            assert got == expected[i]
+        }
+    }
+    assert pipe.head == head && pipe.size == size
+}

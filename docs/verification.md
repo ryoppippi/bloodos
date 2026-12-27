@@ -1,21 +1,72 @@
-# Bounded kernel verification
+# Verifying BloodOS
 
-Run `blood test --engine vm` and `blood test --engine native`. The three
-host tests use Blood 0.0.24's `verify.Model`. Each requires exhaustive
-exploration and checks the state count. Reaching a safety cap fails the test.
+Run the proofs from the project root with Blood 0.0.24 and the pinned
+`pkg/verify` dependency. No guest, network connection or external prover is
+needed once the dependency is cached.
 
-| Model | States | Cap | Checked behaviour |
-| --- | ---: | ---: | --- |
-| Task table | 25 | 40 | Starting with PIDs 1–6, claim through PID 9, attempt to reap either service or any issued PID from 7 onwards. Compare acceptance, live PID set, next PID and free pages against seven pages per task. |
-| Mailbox | 83 | 128 | PID 1 sends up to five numbered packets per worker to a four-entry FIFO. Interleave non-blocking reads, full and empty attempts, one replacement of PID 3 by PID 4 in the same slot and sends to the retired PID. Compare packet results and occupancy. |
-| Rotation | 5 | 16 | With workers in slots 2 and 7 always ready, slot 1 waiting for mail and slot 0 ready or waiting for input at every dispatch, require a valid selection and service of slot 7 within three dispatches. |
+```sh
+blood test --engine vm --tag verify
+blood test --engine native --tag verify
+./test/contracts.sh
+./test/sdk-contracts.sh
+```
 
-The first two tests use `conform` to replay a representative path to each
-model state and compare outgoing transitions with kernel helpers. Histories
-with the same observations can hide different internal states. The mailbox
-bound exercises wraparound and slot reuse. PIDs themselves are never reused.
+## What a proof means here
 
-The rotation model calls `choose` and supplies the next cursor. Its negative
-control restarts at slot zero and must violate the bound. The guarantee assumes
-dispatches continue. These tests do not execute the scheduling loop, hardware,
-interrupts or address translation, or establish fairness for arbitrary workloads.
+A Blood model defines the initial states, the choices a caller may make,
+the transitions and the properties to check. For example, an overflowing
+append must leave the old contents intact. The model checker tries every
+offered action in every reachable state. The tests require `.Proved`, an
+exhausted graph and exact counts. A state cap, an inconclusive result or
+passing a random sample cannot satisfy this check.
+
+| Blood model | States | Scope |
+| --- | ---: | --- |
+| [Task table](../src/tasks_model_tests.blood) | 25 | Start with PIDs 1–6, claim through PID 9 and try to reap either service or any issued PID from 7 onwards. Check admission, live set, next PID and free pages. |
+| [Mailbox](../src/ipc_model_tests.blood) | 83 | Interleave five sends per worker, reads, full and empty attempts and one worker replacement. The old PID must never reach the replacement. |
+| [Rotation](../src/schedule_model_tests.blood) | 5 | Vary input readiness at every dispatch. With slot 1 waiting for mail, both always-ready workers at 2 and 7 must run infinitely often. Slot 7 runs within three dispatches. |
+| [Page pool](../src/pages_model_tests.blood) | 65 | One fragmented layout per occupancy, 19 requests per layout. Compare allocations with a linear scan. Release one while keeping another live where space permits. |
+| [ELF](../src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
+| [RAM files](../src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
+| [Pipe](../src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
+
+The task table, mailbox and file tests use `conform`. They replay one path
+to each abstract state and compare the implementation's outgoing transitions.
+Different histories can hide distinct internal states. The pipe uses
+`refine_out` to explore concrete snapshots as well as observable states.
+It cycles through a numbered stream of 128 byte values. The rotation test
+uses `liveness` to check for starvation across cycles, assuming dispatches
+continue. The models do not establish fairness under arbitrary workloads.
+
+Several tests also demand a specific failure through `verify.breaks`.
+Reading the newest byte first, making writable data executable, emptying
+the entire pool on release and deleting a file on overflow must all be caught.
+
+## Effects and ownership
+
+The SDK's `Input`, `Output`, `Clock` and `Schedule` services narrow the powers
+of each source function. The compiler rejects a call to `read_byte` inside a
+function declaring only `Output`. The build rejects a raw, unlisted FFI
+symbol. The kernel tests also require rejection of a second use of a moved
+address space. Runtime syscall checks and address translation still apply to
+ELF files regardless of the source language.
+
+## Optional arithmetic proofs
+
+`nix build .#proof --no-link` adds independent Lean 4 proofs. The normal
+build and `nix flake check` use Blood without requiring Lean.
+
+- [Frames](../proof/frames.md) covers arbitrary 64-bit pool bitmaps and
+  proves fresh, disjoint allocations and exact restoration after release.
+- [Loader](../proof/Loader.lean) covers the arithmetic of accepted segment
+  lists, four file-backed entry bytes, table indices, copy bounds, zero
+  tails and mutually exclusive write and execute permissions.
+- [Pipes](../proof/Pipes.lean) proves FIFO order and bounded arithmetic for
+  arbitrary contents of a valid ring, including refilling a freed slot.
+
+The [check](../proof/check.sh) rejects warnings and unexpected axioms. It
+[generates Blood tests](../proof/Conformance.lean) from the Lean definitions
+and runs them on both engines in a temporary copy, including descriptor
+comparisons for every pool frame. These examples can reveal drift. The
+universal results apply to the models. Neither suite proves the complete
+compiled kernel, compiler, assembly, device emulation or physical hardware.

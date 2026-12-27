@@ -196,6 +196,16 @@
           packages = {
             default = launch;
             inherit image samples web;
+            proof =
+              pkgs.runCommand "bloodos-supplementary-proofs"
+                { nativeBuildInputs = tools ++ [ pkgs.lean4 pkgs.stdenv.cc ]; }
+                ''
+                  ${guestSetup}
+                  cp -R ${guest}/. .
+                  cp -R ${./proof} proof
+                  sh proof/check.sh
+                  touch "$out"
+                '';
           };
           apps.web = {
             type = "app";
