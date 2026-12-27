@@ -130,8 +130,10 @@ async function interactiveMachine(record, write, flush) {
   } finally {
     stdin.off('readable', signal).off('end', signal).off('error', fail)
     try {
-      // A disconnected terminal can still have isTTY set after the guest has shut down.
-      if (stdin.isTTY && isatty(stdin.fd)) stdin.setRawMode(raw)
+      if (stdin.isTTY) stdin.setRawMode(raw)
+    } catch (cause) {
+      // Linux can report EIO if the PTY disappears during restoration, after a clean save frame.
+      if (cause.code !== 'EIO' || isatty(stdin.fd)) throw cause
     } finally {
       // The readable listener already paused stdin, so pause() cannot stop the pending read.
       stdin.destroy()

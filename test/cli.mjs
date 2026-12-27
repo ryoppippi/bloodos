@@ -154,6 +154,40 @@ for (const [board, args] of [
   })
 }
 
+test('a clean save survives a disconnect during terminal restoration', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloodos-tty-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const [connected, code, status] of [[false, 'EIO', 0], [true, 'EIO', 1], [false, 'EINVAL', 1]]) {
+    const file = join(dir, String(connected) + code + '.bfs')
+    const terminal = `
+      import tty from 'node:tty'
+      import { syncBuiltinESMExports } from 'node:module'
+      let live = true
+      tty.isatty = () => live
+      syncBuiltinESMExports()
+      process.stdin.isTTY = true
+      process.stdin.setRawMode = enabled => {
+        if (enabled) return
+        live = ${connected}
+        const code = '${code}'
+        process.stdin.emit('error', Object.assign(new Error(code), { code }))
+      }
+    `
+    const args = ['--import', 'data:text/javascript,' + encodeURIComponent(terminal), cli, 'shell', '--wasm', '--save', file]
+    const run = spawnSync(process.execPath, args, { input: 'write memo kept\rhalt\r', timeout: commandTimeout })
+    assert.ifError(run.error)
+    assert.match(run.stdout.toString(), /\nPASS\n$/)
+    assert.equal(run.status, status, run.stderr.toString())
+    if (status === 0) {
+      const restored = invoke(['shell', '--wasm', '--restore', file], 'cat memo\rhalt\r')
+      assert.match(restored.stdout.toString(), /cat memo\nkept\n/)
+    } else {
+      assert.ok(run.stderr.toString().includes(code))
+      assert.equal(existsSync(file), false)
+    }
+  }
+})
+
 test('Wasm saves files for QEMU and resumes QEMU snapshots with an attached app', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'bloodos-boards-'))
   try {
