@@ -1,0 +1,128 @@
+priv fn reply(status: [u8], kind: [u8], body: [u8]) -> bool needs { Syscall } {
+    let digits: [u8; 4] = [0; 4]
+    let start = digits.len()
+    let n = body.len()
+    while true {
+        start -= 1
+        digits[start] = '0' + (n % 10).to_u8()
+        n /= 10
+        if n == 0 { break }
+    }
+    print("HTTP/1.0 ") && print(status) && print("\r\nContent-Type: ") && print(kind)
+        && print("\r\nContent-Length: ") && print(digits[start..])
+        && print("\r\nConnection: close\r\n\r\n") && print(body)
+}
+
+priv fn bad() -> bool needs { Syscall } {
+    reply("400 Bad Request", "text/plain", "Bad Request\n")
+}
+
+priv fn line_end(data: [u8], start: u64) -> Option<u64> {
+    for i in start..data.len() {
+        if data[i] == 13 && i + 1 < data.len() && data[i+1] == 10 { return .Some(i) }
+        if data[i] != 9 && (data[i] < 32 || data[i] == 127) { return .None }
+    }
+    .None
+}
+
+priv fn lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+priv fn token(c: u8) -> bool {
+    if lower(c) >= 'a' && lower(c) <= 'z' { return true }
+    if c >= '0' && c <= '9' { return true }
+    let extra: [u8] = "!#$%&'*+-.^_~|`"
+    for byte in extra { if byte == c { return true } }
+    false
+}
+
+priv fn space(c: u8) -> bool { c == 32 || c == 9 }
+
+priv fn body_start(data: [u8], start: u64) -> Option<u64> {
+    let pos = start
+    let size = 0u64
+    let declared = false
+    while true {
+        let .Some(end) = line_end(data, pos) else { return .None }
+        if end == pos { break }
+        let name: [u8; 17] = [0; 17]
+        let i = pos
+        while i < end && token(data[i]) {
+            if i - pos < name.len() { name[i-pos] = lower(data[i]) }
+            i += 1
+        }
+        if i == pos || i == end || data[i] != ':' { return .None }
+        if i - pos == 17 && std.slice.eq<u8>(name[..], "transfer-encoding") { return .None }
+        if i - pos == 14 && std.slice.eq<u8>(name[..14], "content-length") {
+            if declared { return .None }
+            declared = true
+            i += 1
+            while i < end && space(data[i]) { i += 1 }
+            let first = i
+            while i < end && data[i] >= '0' && data[i] <= '9' {
+                size = size * 10 + (data[i] - '0').to_u64()
+                if size > data.len() { return .None }
+                i += 1
+            }
+            if i == first { return .None }
+            while i < end && space(data[i]) { i += 1 }
+            if i != end { return .None }
+        }
+        pos = end + 2
+    }
+    pos += 2
+    if declared && size != data.len() - pos { return .None }
+    .Some(pos)
+}
+
+priv fn serve(data: [u8]) -> bool needs { Syscall } {
+    let .Some(end) = line_end(data, 0) else { return bad() }
+    let split = 0u64
+    while split < end && token(data[split]) { split += 1 }
+    if split == 0 || split + 2 > end || data[split] != 32 || data[split+1] != '/' { return bad() }
+    let method = data[..split]
+    let i = split + 1
+    while i < end && data[i] != 32 {
+        if data[i] < 33 || data[i] > 126 || data[i] == '#' { return bad() }
+        i += 1
+    }
+    if !std.slice.eq<u8>(data[i..end], " HTTP/1.0") { return bad() }
+    let path = data[split+1..i]
+    let .Some(start) = body_start(data, end + 2) else { return bad() }
+    if std.slice.eq<u8>(path, "/upper") {
+        if std.slice.eq<u8>(method, "POST") {
+            // The 200 response needs 86 header bytes for a four-digit length.
+            if data.len() - start > 4010 {
+                return reply("413 Content Too Large", "text/plain", "Content Too Large\n")
+            }
+            let body: [u8; 4010] = [0; 4010]
+            for j in start..data.len() {
+                let c = data[j]
+                body[j-start] = if c >= 'a' && c <= 'z' { c - 32 } else { c }
+            }
+            return reply("200 OK", "text/plain", body[..data.len()-start])
+        }
+        return reply("405 Method Not Allowed\r\nAllow: POST", "text/plain", "Method Not Allowed\n")
+    }
+    if !std.slice.eq<u8>(path, "/") && !std.slice.eq<u8>(path, "/health") {
+        return reply("404 Not Found", "text/plain", "Not Found\n")
+    }
+    if !std.slice.eq<u8>(method, "GET") {
+        return reply("405 Method Not Allowed\r\nAllow: GET", "text/plain", "Method Not Allowed\n")
+    }
+    if std.slice.eq<u8>(path, "/health") { return reply("200 OK", "application/json", "{\"ok\":true}\n") }
+    reply("200 OK", "text/plain", "Hello, BloodOS!\n")
+}
+
+pub fn app() -> u8 needs { Syscall } {
+    let data: [u8; 4096] = [0; 4096]
+    let used = 0u64
+    while true {
+        let .Some(byte) = read_byte() else { break }
+        if used == data.len() { return if bad() { 0 } else { 1 } }
+        data[used] = byte
+        used += 1
+    }
+    if serve(data[..used]) { 0 } else { 1 }
+}

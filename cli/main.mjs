@@ -1,14 +1,18 @@
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { bootRecord } from '../web/boot.mjs'
 import { runApp, withBoot } from './board.mjs'
 import { programFrom } from './build.mjs'
+import { createHttpBridge } from './http.mjs'
 
 const usage = `BloodOS • one ARM64 guest, two machines
 
   bloodos                         boot an empty QEMU guest
   bloodos shell [app]             attach an app, then type app at the prompt
+  bloodos serve [app] [--port N]  serve requests on 127.0.0.1 via fresh Wasm guests
   bloodos build file.blood -o FILE.elf
   bloodos run [--wasm] app        compile if needed, run and return its exit code
 
@@ -39,6 +43,15 @@ async function shell(program) {
   }))
 }
 
+async function listen(server, value) {
+  const port = value ?? '0'
+  if (!/^\d{1,5}$/.test(port) || Number(port) > 65535) throw new Error('Invalid port')
+  server.listen(Number(port), '127.0.0.1')
+  await once(server, 'listening')
+  console.log('http://127.0.0.1:' + server.address().port + '/')
+  console.error('Press Ctrl+C to stop.')
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -46,17 +59,27 @@ async function main() {
       help: { type: 'boolean', short: 'h' },
       output: { type: 'string', short: 'o' },
       wasm: { type: 'boolean' },
+      port: { type: 'string' },
     },
   })
   if (values.help || positionals[0] === 'help') return console.log(usage)
   const [command = 'shell', file] = positionals
   if (positionals.length > 2 || (values.wasm && command !== 'run') ||
+      (values.port !== undefined && command !== 'serve') ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)
   if (command === 'shell') return shell(file ? await programFrom(file) : undefined)
   if (command === 'build') {
     if (!file?.endsWith('.blood') || !values.output) throw new Error(usage)
     writeFileSync(values.output, await programFrom(file), { flag: 'wx', mode: 0o600 })
     return
+  }
+  if (command === 'serve') {
+    const program = await programFrom(file ?? join(import.meta.dirname, '../build/http.elf'))
+    return listen(createHttpBridge(async input => {
+      const result = await runApp(program, input, true)
+      if (result.status !== 0) throw new Error('Guest HTTP application failed')
+      return result.output
+    }), values.port)
   }
   if (command !== 'run') throw new Error(usage)
   const input = await standardInput()

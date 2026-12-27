@@ -122,6 +122,7 @@
             ./src/abi.blood
             ./examples/hello.blood
             ./examples/upper.blood
+            ./examples/http.blood
             ./build-apps.sh
           ];
           samples = pkgs.runCommand "bloodos-apps" { nativeBuildInputs = tools; } ''
@@ -177,6 +178,7 @@
             cp -R ${sdk}/{sdk,src,runtime.S} "$out/"
             ln -s ${image}/kernel.elf "$out/build/kernel.elf"
             ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
+            ln -s ${samples}/http.elf "$out/build/http.elf"
           '';
           launch = pkgs.writeShellApplication {
             name = "bloodos";
@@ -236,9 +238,10 @@
             ${setup}
             cp -R ${runner}/. .
             chmod u+w build
-            cp ${samples}/*.elf build/
+            cp ${samples}/{hello,upper}.elf build/
             cp ${./test/cli.mjs} cli-test.mjs
-            node --test cli-test.mjs
+            cp ${./test/http-app.mjs} http-test.mjs
+            node --test cli-test.mjs http-test.mjs
             touch "$out"
           '';
           checks.guest = pkgs.runCommand "bloodos-tests" { nativeBuildInputs = guestTools; } ''
