@@ -119,22 +119,31 @@
             cp build/kernel.elf build/user.elf "$out/"
           '';
           sdk = source [
-            ./sdk
+            ./sdk/api.blood
+            ./sdk/package.blood
+            ./sdk/start.S
+            ./sdk/app.ld
+            ./sdk/build.sh
+            ./sdk/compile.sh
+            ./sdk/link.sh
             ./runtime.S
             ./src/abi.blood
+          ];
+          examples = [
             ./examples/hello.blood
             ./examples/upper.blood
             ./examples/http.blood
             ./examples/mandelbrot.blood
-            ./build-apps.sh
           ];
-          samples = pkgs.runCommand "bloodos-apps" { nativeBuildInputs = tools; } ''
-            ${setup}
-            cp -R ${sdk}/. .
-            sh build-apps.sh
-            mkdir -p "$out"
-            cp build/*.elf "$out/"
-          '';
+          exampleSources = source examples;
+          buildExample = file: {
+            name = lib.removeSuffix ".blood" (baseNameOf file) + ".elf";
+            path = pkgs.runCommand "bloodos-${baseNameOf file}-elf" { nativeBuildInputs = tools; } ''
+              ${setup}
+              sh ${sdk}/sdk/build.sh ${file} "$out"
+            '';
+          };
+          samples = pkgs.linkFarm "bloodos-apps" (map buildExample examples);
           machine = pkgs.runCommand "bloodos-machine" { nativeBuildInputs = [ rust ]; } ''
             cp -R ${./machine} machine
             sh machine/build.sh
@@ -143,7 +152,7 @@
           '';
           web = pkgs.runCommand "bloodos-web" { nativeBuildInputs = [ pkgs.nodejs_24 ]; } ''
             cp -R ${./web} web
-            cp -R ${sdk}/examples examples
+            cp -R ${exampleSources}/examples examples
             mkdir -p build "$out"
             cp ${samples}/*.elf ${image}/kernel.elf ${machine}/machine.wasm build/
             node web/pack.mjs
@@ -214,10 +223,11 @@
                 cp -RL ${runner} bloodos
                 chmod -R u+w bloodos
                 cp ${samples}/{hello,upper}.elf bloodos/build/
-                cp -R ${sdk}/examples bloodos/
+                cp -R ${exampleSources}/examples bloodos/
                 cp ${./web/THIRD_PARTY_NOTICES.txt} bloodos/web/THIRD_PARTY_NOTICES.txt
                 cp ${rust}/share/doc/rust/COPYRIGHT-library.html bloodos/
                 cp ${./QUICKSTART.md} bloodos/README.md
+                cp ${./sdk/README.md} bloodos/sdk/README.md
                 cp bloodos/build/bloodos.html "$out/"
                 (cd bloodos && find . -type f -print0 | sort -z | xargs -0 sha256sum) > manifest
                 mv manifest bloodos/SHA256SUMS

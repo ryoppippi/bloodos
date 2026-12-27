@@ -16,7 +16,7 @@ nix build .#release --rebuild --no-link
 - `verify` reruns the Blood models on both engines without using previous verdicts. See [what each proof covers](verification.md).
 - `demo` compares the complete serial transcripts, including the final `PASS`. A successful run prints the guest transcript on stdout and the number of matching bytes on stderr.
 - The Chrome checks use fresh profiles. One blocks network access and opens the generated file. The other tests the loopback bridge and lab, including an actual compiler rejection followed by a successful ARM64 build. On macOS the default browser binary is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Set `CHROME` to use another installation.
-- `--rebuild` asks Nix to repeat the packaging derivation and compare it with the stored output. For a wider reproducibility check rebuild `.#image`, `.#samples` and `.#web` as well.
+- `--rebuild` asks Nix to repeat the packaging derivation and compare it with the stored output. For a wider reproducibility check rebuild `.#image` and `.#web` as well. `.#samples` links independently compiled example ELFs. Rebuilding just that collection rechecks its links.
 
 For Linux evaluation from a Mac run `nix flake check --all-systems --no-build`. Evaluation only checks the expressions. Run the host checks on each architecture before claiming runtime support there. `nix build .#proof --no-link` runs the optional Lean checks.
 
