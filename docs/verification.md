@@ -1,15 +1,12 @@
 # Verifying BloodOS
 
-Run the proofs from the project root with Blood 0.0.24 and the pinned
-`pkg/verify` dependency. No guest, network connection or external prover is
-needed once the dependency is cached.
-
 ```sh
-blood test --engine vm --tag verify
-blood test --engine native --tag verify
-./test/contracts.sh
-./test/sdk-contracts.sh
+nix run .#verify
 ```
+
+The [runner](../test/verify.sh) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all ten tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Once the toolchain and package are cached, this needs no guest or external prover.
+
+To run a single proof in the development shell, use `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. To run the full set of models use `blood test --engine vm --tag verify`.
 
 ## What a proof means here
 
@@ -27,6 +24,8 @@ passing a random sample cannot satisfy this check.
 | [Rotation](../src/schedule_model_tests.blood) | 5 | Vary input readiness at every dispatch. With slot 1 waiting for mail, both always-ready workers at 2 and 7 must run infinitely often. Slot 7 runs within three dispatches. |
 | [Page pool](../src/pages_model_tests.blood) | 65 | One fragmented layout per occupancy, 19 requests per layout. Compare allocations with a linear scan. Release one while keeping another live where space permits. |
 | [ELF](../src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
+| [Mappings](../src/mapping_model_tests.blood) | 2,041 | Use every contiguous extent in the 16-page window, three permission sets and five file lengths. Check table indices, descriptor bits and copy sizes in the actual page plan. |
+| [App grants](../src/grants_model_tests.blood) | 465 | Decode all 16 explicit masks and classify 29 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
 | [RAM files](../src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
 | [Pipe](../src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
 | [Pipe shutdown](../src/jobs_model_tests.blood) | 199 | Explore 658 choices of read, write, exit and fault across two stages. Check blocking, wake-ups, frame ownership and the waiting shell. |
@@ -36,7 +35,7 @@ well. The peer can drain the pipe or exit, and finishes on EOF or a broken
 pipe. This model uses a fixed byte and omits output quotas and timer events.
 Dropping the EOF wake-up must fail the conformance check.
 
-The task table, mailbox and file tests use `conform`. They replay one path
+The task table, mailbox, job and file tests use `conform`. They replay one path
 to each abstract state and compare the implementation's outgoing transitions.
 Different histories can hide distinct internal states. The pipe uses
 `refine_out` to explore concrete snapshots as well as observable states.
@@ -46,7 +45,8 @@ continue. The models do not establish fairness under arbitrary workloads.
 
 Several tests also demand a specific failure through `verify.breaks`.
 Reading the newest byte first, making writable data executable, emptying
-the entire pool on release and deleting a file on overflow must all be caught.
+the entire pool on release, deleting a file on overflow, granting Input
+without authorisation and copying one byte into a zero tail must all be caught.
 
 ## Effects and ownership
 
@@ -54,8 +54,31 @@ The SDK's `Input`, `Output`, `Clock` and `Schedule` services narrow the powers
 of each source function. The compiler rejects a call to `read_byte` inside a
 function declaring only `Output`. The build rejects a raw, unlisted FFI
 symbol. The kernel tests also require rejection of a second use of a moved
-address space. Runtime syscall checks and address translation still apply to
+address space, a UART write from a pure function and a timer stop with
+only the Clock service. Runtime syscall checks and address translation still apply to
 ELF files regardless of the source language.
+
+The [app dispatcher](../src/grants.blood) has only the Clock effect. It
+routes input and output through the current job. It cannot call the MMIO
+or MMU services. Its runtime policy is supplied by the launcher and does
+not infer privileges from ELF metadata.
+
+## What we test on a running board
+
+The [differential tests](../test/apps.mjs) feed the same image, boot record
+and input to QEMU and a fresh instance of the Wasm CPU. They compare
+the serial output and assert the expected behaviour. The
+[page fixture](../test/pages.S) dirties 8,193 bytes across three pages,
+then checks every byte after a second launch. Other entry paths attempt a
+write to code, instruction fetches from data and stack, reads from the
+boot record, built-in image and stack guard, two counter reads and WFI.
+Each must fault while free-page reporting and IPC remain available. The
+[exception fixture](../machine/exceptions.S) separately checks the
+syndromes and return addresses for selected faults.
+
+These checks observe particular runs on two software machines. They
+complement the models and cannot establish equivalence for all instructions
+or interleavings.
 
 ## Optional arithmetic proofs
 

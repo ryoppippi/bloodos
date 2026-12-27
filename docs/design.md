@@ -3,7 +3,7 @@
 ## One guest, two machines
 
 ```text
-Blood kernel + boot.S + runtime.S        Blood apps + user.S + runtime.S
+Blood kernel + boot.S + runtime.S        Built-ins + user.S + runtime.S
               |                                      |
               |                            user.elf -> user.bin
               |                                      |
@@ -11,12 +11,14 @@ Blood kernel + boot.S + runtime.S        Blood apps + user.S + runtime.S
                                  |
               +------------------+-----------------+
               |                                    |
-       QEMU virt, Cortex-A53               Wasm interpreter, worker
+       QEMU virt, Cortex-A53               Wasm interpreter
               |                                    |
-         host terminal                       browser terminal
+         host terminal                       browser or Node.js
 ```
 
-The Nix `image` output contains the kernel and user ELF files. Both use 4 KiB segment alignment, matching the guest page size. [build.sh](../build.sh) links the application separately with a fixed entry table and embeds its raw bytes in the kernel. The linker rejects writable application globals because every task maps the same user text and constants. [web/vm.mjs](../web/vm.mjs) validates little-endian ELF64 load segments and the executable entry before copying them into a fresh machine. In the other path QEMU loads that same kernel image directly.
+The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../build.sh) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
+
+QEMU loads the kernel directly. [The Wasm loader](../web/vm.mjs) checks the kernel's ELF64 headers, physical ranges and entry point before copying its load segments into a fresh machine. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
 
 The keyboard sends printable ASCII and editing control bytes. A command button sends Ctrl+U, the command and a carriage return together. The shell owns the only line editor, so cancelling a partially typed or overlong line works on both machines.
 
@@ -24,9 +26,7 @@ The browser worker runs bounded batches and stops scheduling batches on an idle 
 
 ### Why emulate a board in Wasm?
 
-[t3os](https://github.com/pingdotgg/t3os) configures an Ubuntu environment for development tools and agents. [Unkernel](https://github.com/pithings/unkernel) brings a Linux kernel and user programs to the browser. Both preserve the Linux interface expected by existing software.
-
-The point of BloodOS is to build the interface itself. A browser CPU needs to enter EL1, return to EL0, deliver hardware interrupts and consult the page tables built by the Blood kernel. Implementing that small board model lets the unchanged QEMU image own all four operations. There is no separate JavaScript implementation of the shell. The trade-off is that Bash, apt and other Linux programs cannot run here.
+BloodOS implements its own kernel interface. The browser CPU enters EL1, returns to EL0, delivers device interrupts and consults the page tables built by Blood. The unchanged kernel owns all four operations. This limits compatibility to the supported machine and its syscall ABI. Existing Linux programs such as Bash cannot run here.
 
 ## Boot and isolation
 
@@ -37,13 +37,33 @@ At reset, the entry assembly masks interrupts, installs the EL1 stack and except
 | `0x08000000` / `0x08010000` | GICv2 distributor and CPU interface | EL1 device |
 | `0x09000000` | PL011 console | EL1 device |
 | `0x40000000` | Base of 32 MiB board RAM | Only selected regions mapped |
-| `0x40080000` | Kernel entry, constants, writable data and 64 KiB stack | EL1, code read-only, writable pages execute-never |
-| `0x40200000` | Shared user image | EL0 read and execute, privileged execution disabled |
+| `0x40080000` | Kernel entry, constants, writable data and 128 KiB stack | EL1, code read-only, writable pages execute-never |
+| `0x40200000` | Built-in image | Built-in tasks only, EL0 read and execute, privileged execution disabled |
 | `0x40400000` | Pool of 64 physical 4 KiB frames | EL1 alias, execute-never |
 | `0x40500000` | Kernel translation tables | EL1 only |
 | `0x40600000`–`0x40603fff` | Per-task virtual stack | EL0 read and write, execute-never |
+| `0x40700000`–`0x4070ffff` | Private application window | EL0 R, RX or RW per segment, privileged execution disabled |
+| `0x41000000` | Host-supplied boot record | EL1 read-only, execute-never |
 
-Each process owns three translation pages and four stack frames, all scrubbed before reuse. Switching TTBR0 invalidates stale translations because all tasks use ASID 0. `mem` reports only the 64-frame pool. The shell and IPC server together use 14 frames. The eight process slots fill before the page pool does.
+Each process owns three translation pages and four stack frames, all scrubbed before reuse. Switching TTBR0 invalidates stale translations because all tasks use ASID 0. `mem` reports only the 64-frame pool. The shell and IPC server together use 14 frames. An external app needs up to 16 more pages. Admission requires enough frames and enough of the eight task slots. A failed pipeline launch rolls back all reservations made for its stages.
+
+## Boot record and ELF loader
+
+[The host](../web/boot.mjs) supplies a flat byte array through QEMU's raw loader or a copy into Wasm memory. An absent record gives an empty shell. Integer fields are little-endian.
+
+| Byte offset | Meaning |
+| --- | --- |
+| 0 | Four ASCII bytes `BOS1` |
+| 4 | 32-bit flags. Bits 0–4 select batch, save on halt, live snapshot, explicit service mask and required app |
+| 8, 12, 16 | 32-bit lengths of ELF, standard input and snapshot |
+| 20 | 32-bit mask. Bits 0–3 grant Input, Output, Clock and Schedule |
+| 32 | Standard input, up to 4,096 bytes |
+| 8,192 | Optional [BFS1 snapshot](snapshots.md), up to 8,192 bytes |
+| 16,384 | Optional ELF, up to 128 KiB |
+
+The mask is explicit so an empty list denies all four services while older boot records grant all four. Unknown bits and a non-zero mask without the explicit flag fail validation. The browser boots a candidate in another worker and requires its ELF and snapshot to pass validation before replacing the running session. Passing this check says nothing about whether the program will run to completion.
+
+[The decoder](../src/elf.blood) reads at most the first 1,024 bytes for the ELF and program headers. It accepts static little-endian AArch64 executables with at most four page-aligned load segments inside the application window. Pages cannot overlap. The aligned entry must point to four file-backed bytes in an RX segment. The kernel keeps the load plan and scrubs frames before copying file-backed bytes and installing descriptors for each fresh task. The remaining memory starts at zero. External applications do not map the shared built-in code.
 
 ## Exceptions and scheduling
 
@@ -53,10 +73,24 @@ The scheduler uses 10 ms guest quanta. The deadline persists across system calls
 
 The echo server waits for an IPC packet. A sender either wakes a waiting receiver or appends to a four-entry FIFO. A full queue, an unknown PID or a payload above 32 bits fails without overwriting a message. Process IDs increase independently of slot numbers. A new task never inherits a former occupant's mailbox.
 
-The kernel checks the caller before dispatching process operations. Only PID 1 may consume console input, start or stop a worker, or request a probe. Any process can write a byte, send or receive a message, update its own progress, yield or exit.
+PID 1 owns console input, file operations, app launch, snapshots and worker management. The IPC server and prime search use the built-in syscall paths. [The app dispatcher](../src/grants.blood) sees only the job's streams, a clock service and voluntary yield. External apps cannot enumerate processes, use mailboxes or access the file store by name. Exit is always available. Unknown calls return zero. A request for a withheld service stops the job with a specific status.
 
 The shell can start a prime search, terminate a worker or request a read probe. When the probe faults, the kernel checks the faulting address and the syndrome for an EL0 read permission fault, reclaims the child's pages and resumes the waiting shell. An unexpected fault in a worker ends that worker. A fault in the shell or echo service ends the session. Critical boot failures may power off before a prompt, which the transcript tests treat as failure.
 
-## Boundaries
+## Jobs and files
 
-The hardware model is single-core. There is no filesystem driver, network stack, host shell, arbitrary ELF import menu or persistent disk. The shell's eight-file store is a bounded in-memory structure on its private stack. Browser log export is an explicit host UI action. QEMU runs without a monitor, NIC, disk or host share. Neither host path should be treated as a hardened service for arbitrary untrusted binaries.
+[The shell](../src/pipeline.blood) encodes up to four stage kinds into a single scalar. The kernel checks all the kinds, allocates their address spaces and blocks the shell until the job ends. Each neighbouring pair shares a 64-byte FIFO managed by the kernel. Empty reads and full writes block. A waiting reader can receive a byte directly. Closing a writer wakes readers for EOF after the queue drains. Closing a reader causes pending writes to fail. An error aborts the entire job.
+
+The first stage reads boot input, literal text or a RAM file. The last produces at most 4,096 bytes. Each stage has the same emission limit, a budget of 1,024 dispatches and a limit of 64 consecutive slices without stream progress. The shell commits `>` or `>>` only after success. The store checks capacity before changing a file. Eight names of 1–16 bytes and values of up to 512 bytes live at EL1. Names accept ASCII letters, digits, dots, underscores and hyphens, excluding `.` and `..`.
+
+In batch mode an `R` frame contains a big-endian 16-bit status followed by raw output. Codes 0–255 belong to the app. Larger codes denote guest errors. File exports use `F`. The UART encodes each frame as byte 30, the tag, lowercase hexadecimal payload and byte 31. The host checks framing and a final `PASS` line before accepting a batch result or writing a shutdown snapshot. Interactive output displays printable ASCII and line feeds, replacing other app bytes. Piped batch output preserves binary data.
+
+## Host boundaries
+
+The QEMU device list excludes a disk, NIC, monitor and host shares. [The Wasm board](../machine/README.md) imports only a UART transmitter. The CLI uses a temporary boot file for QEMU. Wasm batch jobs have a host ceiling of 30 million instruction attempts and QEMU batch jobs have a 15-second timeout. The interactive shell can stay open indefinitely.
+
+- `serve` listens on IPv4 loopback. It serialises the request method, path including any query, regenerated length and body as HTTP/1.0, with a 4,096-byte total limit. Cookies, authorisation headers and other incoming headers stay on the host. Each request boots a new Wasm instance. The bridge accepts a restricted response status and plain text or JSON, discards other response headers and computes its own length.
+- `lab` also listens on IPv4 loopback. The launcher injects a per-process key into a local copy of the page, checks origin and host, and accepts one UTF-8 source of up to 16 KiB at a time. The offline HTML has no compiler key and disallows network connections. Compilation invokes the host toolchain with a private temporary directory and a 45-second limit.
+- Both listeners are local development tools. Any local process that can reach the lab can fetch its page. Use a trusted computer, avoid forwarding these ports and compile only trusted sources. The kernel's app policy is not a security boundary for the host compiler.
+
+See [verification](verification.md) for the exact properties tested and unproved assumptions.

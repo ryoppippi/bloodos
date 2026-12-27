@@ -6,13 +6,13 @@
 
 The unit of comparison is the [first pre-emption checkpoint](https://github.com/x-ryoppippi/bloodos/tree/ffab10cd4b0a2b11d79d1da31dfa26195c7cc787). Both versions initialise the distributor and timer interface, switch between two uncooperative EL0 counters three times each, check the interrupt ID and forward progress, print the same bytes, and power off. Both use the same assembly object, register layout, linker script and QEMU configuration.
 
-Only that checkpoint was implemented twice. The later MMU, page allocator, IPC, commands and RAM files are Blood code. The Rust virtual CPU in [machine](../machine) runs the full Blood guest and is outside the comparison.
+Only that checkpoint was implemented twice. The later MMU, page allocator, IPC, ELF loader, pipes, commands and RAM files are Blood code. The Rust virtual CPU in [machine](../machine) runs the full Blood guest and is outside the comparison.
 
 Run this from a Git checkout containing the checkpoint.
 
 ```sh
 nix develop --command ./comparison/run.sh
-nix develop --command ./test/contracts.sh
+nix run .#verify
 ```
 
 The first script extracts the original commit into a temporary directory, rebuilds it, and links [the Rust version](kernel.rs) with its boot object. It runs both images, checks the output and exception traces, checks for unresolved symbols, and saves the artefacts in `build/comparison/`. A shallow checkout may need the older commit fetched first.
@@ -65,11 +65,17 @@ fn write(message: &[u8]) {
 - **The same source can be tested without a board.** The scheduler, IPC queues, page ownership, file storage and input editing can run under both Blood test engines. The actual device behaviour still needs QEMU and the browser tests. Rust can also host pure kernel logic in tests.
 - **Moves clarify cleanup.** Releasing an address space consumes it. Trying to release that same moved value twice gives `use_after_move`. Rust ownership can express this too. Neither compiler proves that page-table bits or the assembly entry convention are correct.
 
-The two negative checks run on disposable copies of the current project. The service declaration is a compile-time constraint in Blood. The page tables enforce the actual separation between privilege levels.
+### What changed once the kernel had applications
+
+The strongest reason to keep Blood is the connection between small, explicit interfaces and executable checks. The [app dispatcher](../src/grants.blood) has `needs { Clock }`. One compiler test adds a timer stop to a function with that exact effect. The compiler rejects it because stopping the timer requires `Cpu`. Another checks that a helper cannot read input with `Output` alone. This catches two different mistakes before an image exists.
+
+The [grant model](../src/grants_model_tests.blood) then asks a different question. Across all 16 explicit masks, does the code that decodes the boot record and classifies a request actually select the expected service? A deliberately added Input grant has to fail the check. The [board tests](../test/apps.mjs) also issue raw instructions that have never passed through Blood's compiler. The kernel must refuse the same calls at run time.
+
+These checks are useful at different levels. An effect signature does not constrain imported machine code. Finite exploration depends on the chosen model. Running two machines checks individual examples. Rust could use capability types, a model checker and the same board tests. We did not build that second stack, so only the pre-emption experiment supports a numerical language comparison.
 
 ## What cost more in Blood
 
-- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../build.sh) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
+- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../sdk/compile.sh) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
 - **Runtime assumptions.** The two Blood entry points use `@c_fn(..., signal_safe: true)`. Reachable bounds, shift, division and overflow traps still need explicit handling. [The small runtime](../runtime.S) supplies those traps, `memcpy` and `memset`. Linking will fail if a new live dependency requires an unavailable symbol.
 - **An actual portability failure.** A command parser refactor passed both Blood test engines but left an out-of-line `std.bytes.eq` reference in the guest. The byte-specialised fallback uses SIMD, which the guest context does not save. The shared `same` helper now uses `std.slice.eq<u8>`. Link and execution tests on both machines caught what host-only tests missed.
 
