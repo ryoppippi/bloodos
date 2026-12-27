@@ -40,3 +40,8 @@ priv fn feed(mut line: Line, byte: u8) -> Edit {
     line.used += 1
     .Echo
 }
+
+// The byte-specialised equality path can require SIMD registers that the guest does not save.
+priv fn same(a: [u8], b: [u8]) -> bool {
+    std.slice.eq<u8>(a, b)
+}

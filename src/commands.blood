@@ -64,9 +64,44 @@ priv fn test_access() needs { Syscall } {
     else { write(" failed the isolation check.\n") }
 }
 
-priv fn command(line: [u8]) -> bool needs { Syscall } {
-    if line.eq("halt") { return false }
-    if line.eq("help") {
+priv fn list_files(files: Files) needs { Syscall } {
+    let empty = true
+    for item in files.items {
+        if item.length == 0 { continue }
+        write(item.name[..item.length])
+        write("  ")
+        number(item.size)
+        write(" B\n")
+        empty = false
+    }
+    if empty { write("No RAM files.\n") }
+}
+
+priv fn word_end(text: [u8]) -> u64 {
+    for i in 0..text.len() {
+        if text[i] == ' ' { return i }
+    }
+    text.len()
+}
+
+priv fn save_file(mut files: Files, args: [u8]) needs { Syscall } {
+    let end = word_end(args)
+    let start = if end == args.len() { end } else { end + 1 }
+    match store(mut files, args[..end], args[start..]) {
+        .Saved => write("Saved in RAM.\n")
+        .Invalid => write("Use 1-16 letters, digits, . - _\n")
+        .TooLong => write("Limit is 80 bytes per file.\n")
+        .Full => write("All 8 file slots are in use.\n")
+    }
+}
+
+priv fn command(mut files: Files, line: [u8]) -> bool needs { Syscall } {
+    let end = word_end(line)
+    let start = if end == line.len() { end } else { end + 1 }
+    let name = line[..end]
+    let args = line[start..]
+    if same(line, "halt") { return false }
+    if same(line, "help") {
         write("ps           list tasks\n")
         write("run          start a prime search\n")
         write("kill PID     stop a worker\n")
@@ -75,24 +110,36 @@ priv fn command(line: [u8]) -> bool needs { Syscall } {
         write("fault        test a kernel read\n")
         write("uptime       guest clock\n")
         write("echo TEXT    print a line\n")
+        write("write F TXT  save a RAM file\n")
+        write("ls           list RAM files\n")
+        write("cat F        read a file\n")
+        write("rm F         remove a file\n")
         write("halt         power off\n")
-    } else if line.eq("ps") { show_tasks() }
-    else if line.eq("fault") { test_access() }
-    else if line.eq("run") || line.eq("run primes") { start_worker() }
-    else if line.len() >= 5 && line[..5].eq("kill ") { stop_worker(line[5..]) }
-    else if line.eq("mem") {
+    } else if same(line, "ls") { list_files(files) }
+    else if same(name, "write") { save_file(mut files, args) }
+    else if same(name, "cat") {
+        if lookup(files, args) is .Some(i) {
+            write(files.items[i].data[..files.items[i].size])
+            write("\n")
+        } else { write("File not found.\n") }
+    } else if same(name, "rm") {
+        if !unlink(mut files, args) { write("File not found.\n") }
+    } else if same(line, "ps") { show_tasks() }
+    else if same(line, "fault") { test_access() }
+    else if same(line, "run") || same(line, "run primes") { start_worker() }
+    else if same(name, "kill") { stop_worker(args) }
+    else if same(line, "mem") {
         number(Syscall.call(kernel.abi.FREE_PAGES, 0, 0))
         write("/64 pages free (4 KiB each)\n")
-    } else if line.eq("uptime") {
+    } else if same(line, "uptime") {
         number(Syscall.call(kernel.abi.UPTIME_MS, 0, 0))
         write(" ms of guest time\n")
-    } else if line.eq("echo") { write("\n") }
-    else if line.len() >= 5 && line[..5].eq("echo ") {
-        write(line[5..])
+    } else if same(name, "echo") {
+        write(args)
         write("\n")
-    } else if line.eq("ipc") { round_trip(42) }
-    else if line.len() >= 4 && line[..4].eq("ipc ") {
-        if decimal(line[4..]) is .Some(value) { round_trip(value) }
+    } else if same(line, "ipc") { round_trip(42) }
+    else if same(name, "ipc") {
+        if decimal(args) is .Some(value) { round_trip(value) }
         else { write("Expected 0 to 4294967295.\n") }
     } else if line.len() != 0 { write("Unknown command. Try help.\n") }
     true

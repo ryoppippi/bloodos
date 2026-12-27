@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
-printf 'help\recho hellp\177o\r\nipc\ripc 4294967295\rmem\rrun\rmem\rkill 2\rfault\rmem\rkill 3\rmem\rhalt\r' > build/input.bin
+{
+    printf 'help\recho hellp\177o\r\nipc\ripc 4294967295\rmem\rrun\rmem\rkill 2\r'
+    printf 'write note saved in RAM\rfault\rmem\rkill 3\rmem\rls\rcat note\rrm note\rls\rhalt\r'
+} > build/input.bin
 timeout 10 ./qemu.sh build/kernel.elf -d int -D build/irq.log < build/input.bin > build/serial.log
 cat build/serial.log
 {
@@ -18,6 +21,10 @@ ipc [N]      ask PID 2 to echo N
 fault        test a kernel read
 uptime       guest clock
 echo TEXT    print a line
+write F TXT  save a RAM file
+ls           list RAM files
+cat F        read a file
+rm F         remove a file
 halt         power off
 EXPECTED
     printf 'blood> echo hellp\b \bo\n'
@@ -35,6 +42,8 @@ blood> mem
 43/64 pages free (4 KiB each)
 blood> kill 2
 Protected process.
+blood> write note saved in RAM
+Saved in RAM.
 blood> fault
 PID 4 stopped. Kernel read denied.
 blood> mem
@@ -43,6 +52,13 @@ blood> kill 3
 Stopped PID 3
 blood> mem
 50/64 pages free (4 KiB each)
+blood> ls
+note  12 B
+blood> cat note
+saved in RAM
+blood> rm note
+blood> ls
+No RAM files.
 blood> halt
 PASS
 EXPECTED

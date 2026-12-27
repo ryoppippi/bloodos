@@ -1,0 +1,46 @@
+namespace kernel.user
+
+test "a RAM file can be read, replaced with shorter text and removed" {
+    let files = Files {}
+    assert store(mut files, "note", "hello world") is .Saved
+    let .Some(i) = lookup(files, "note") else { assert false; return }
+    assert files.items[i].data[..files.items[i].size].eq("hello world")
+    assert store(mut files, "note", "x") is .Saved
+    assert lookup(files, "note") is .Some(0)
+    assert files.items[i].size == 1
+    assert files.items[i].data[0] == 'x'
+    assert files.items[i].data[1] == 0
+    assert unlink(mut files, "note")
+    assert !unlink(mut files, "note")
+    assert lookup(files, "note") is .None
+    assert files.items[i].data[0] == 0
+}
+
+test "a full file table still allows replacement and recovers the freed slot" {
+    let files = Files {}
+    let keys: [u8] = "abcdefgh"
+    for i in 0..keys.len() {
+        assert store(mut files, keys[i..i+1], "body") is .Saved
+    }
+    assert store(mut files, "another", "new") is .Full
+    assert store(mut files, "f", "") is .Saved
+    assert files.items[5].size == 0
+    assert unlink(mut files, "d")
+    assert store(mut files, "another", "new") is .Saved
+    assert lookup(files, "another") is .Some(3)
+    assert lookup(Files {}, "another") is .None
+}
+
+test "bad names and oversized data cannot change an existing file" {
+    let files = Files {}
+    assert store(mut files, "note.txt", "keep") is .Saved
+    assert store(mut files, "", "a") is .Invalid
+    assert store(mut files, "../host", "a") is .Invalid
+    assert store(mut files, ".", "a") is .Invalid
+    assert store(mut files, "..", "a") is .Invalid
+    assert store(mut files, "two words", "a") is .Invalid
+    assert store(mut files, "abcdefghijklmnopq", "a") is .Invalid
+    let large: [u8; 81] = [42; 81]
+    assert store(mut files, "note.txt", large) is .TooLong
+    assert files.items[0].data[..4].eq("keep")
+}

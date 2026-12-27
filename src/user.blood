@@ -26,6 +26,7 @@ priv fn search() needs { Syscall } {
 }
 
 priv fn shell() needs { Syscall } {
+    let files = Files {}
     let line = Line {}
     write("BloodOS | Type help for commands.\nblood> ")
     while true {
@@ -42,7 +43,7 @@ priv fn shell() needs { Syscall } {
             .Overflow => write("\nLine too long. Limit is 96 bytes.\n")
             .Enter => {
                 write("\n")
-                if !command(line.bytes[..line.used]) { return }
+                if !command(mut files, line.bytes[..line.used]) { return }
             }
         }
         clear(mut line)

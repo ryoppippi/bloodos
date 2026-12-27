@@ -1,0 +1,63 @@
+namespace kernel.user
+
+priv struct File {
+    name: [u8; 16] = [0; 16]
+    length: u64 = 0
+    data: [u8; 80] = [0; 80]
+    size: u64 = 0
+}
+
+priv struct Files {
+    items: [File; 8] = [File {}, File {}, File {}, File {}, File {}, File {}, File {}, File {}]
+}
+
+@derive(Copy)
+priv enum SaveResult { Saved, Invalid, TooLong, Full }
+
+priv fn valid_name(name: [u8]) -> bool {
+    if name.len() == 0 || name.len() > 16 || same(name, ".") || same(name, "..") { return false }
+    for c in name {
+        if c >= 'a' && c <= 'z' { continue }
+        if c >= 'A' && c <= 'Z' { continue }
+        if c >= '0' && c <= '9' { continue }
+        if c != '-' && c != '_' && c != '.' { return false }
+    }
+    true
+}
+
+priv fn lookup(files: Files, name: [u8]) -> Option<u64> {
+    if name.len() == 0 { return .None }
+    for i in 0..files.items.len() {
+        let length = files.items[i].length
+        if same(files.items[i].name[..length], name) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn vacant(files: Files) -> Option<u64> {
+    for i in 0..files.items.len() {
+        if files.items[i].length == 0 { return .Some(i) }
+    }
+    .None
+}
+
+priv fn store(mut files: Files, name: [u8], data: [u8]) -> SaveResult {
+    if !valid_name(name) { return .Invalid }
+    if data.len() > 80 { return .TooLong }
+    let index: Option<u64> = match lookup(files, name) {
+        .Some(i) => .Some(i)
+        .None => vacant(files)
+    }
+    let .Some(i) = index else { return .Full }
+    let file = File { length: name.len(), size: data.len() }
+    for j in 0..name.len() { file.name[j] = name[j] }
+    for j in 0..data.len() { file.data[j] = data[j] }
+    files.items[i] = move file
+    .Saved
+}
+
+priv fn unlink(mut files: Files, name: [u8]) -> bool {
+    let .Some(i) = lookup(files, name) else { return false }
+    files.items[i] = File {}
+    true
+}
