@@ -164,11 +164,28 @@
             }}"
             exec ${lib.getExe pkgs.nodejs_24} ${./test/browser.cjs} ${web}/bloodos.html
           '';
+          runner = pkgs.runCommand "bloodos-runner" { } ''
+            mkdir -p "$out/build"
+            cp -R ${
+              source [
+                ./cli
+                ./web/boot.mjs
+                ./web/vm.mjs
+                ./qemu.sh
+              ]
+            }/. "$out/"
+            cp -R ${sdk}/{sdk,src,runtime.S} "$out/"
+            ln -s ${image}/kernel.elf "$out/build/kernel.elf"
+            ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
+          '';
           launch = pkgs.writeShellApplication {
             name = "bloodos";
-            runtimeInputs = [ pkgs.qemu ];
+            runtimeInputs = tools ++ [
+              pkgs.qemu
+              pkgs.nodejs_24
+            ];
             text = ''
-              exec ${pkgs.runtimeShell} ${./qemu.sh} ${image}/kernel.elf
+              exec node ${runner}/cli/main.mjs "$@"
             '';
           };
         in
@@ -215,6 +232,15 @@
                 mkdir -p "$out"
                 cp build/exceptions.log "$out/"
               '';
+          checks.cli = pkgs.runCommand "bloodos-cli-tests" { nativeBuildInputs = developmentTools; } ''
+            ${setup}
+            cp -R ${runner}/. .
+            chmod u+w build
+            cp ${samples}/*.elf build/
+            cp ${./test/cli.mjs} cli-test.mjs
+            node --test cli-test.mjs
+            touch "$out"
+          '';
           checks.guest = pkgs.runCommand "bloodos-tests" { nativeBuildInputs = guestTools; } ''
             ${guestSetup}
             cp -R ${guest}/. .

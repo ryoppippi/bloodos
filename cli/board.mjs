@@ -1,0 +1,64 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { bootRecord, serialReader } from '../web/boot.mjs'
+import { createMachine } from '../web/vm.mjs'
+
+const root = join(import.meta.dirname, '..')
+const kernel = join(root, 'build/kernel.elf')
+
+export async function withBoot(record, launch) {
+  const dir = mkdtempSync(join(tmpdir(), 'bloodos-'))
+  try {
+    writeFileSync(join(dir, 'boot.bin'), record, { mode: 0o600 })
+    // Use a fixed relative name. Commas in a host path delimit QEMU options.
+    return await launch(join(root, 'qemu.sh'), [kernel, '-device',
+      'loader,file=boot.bin,force-raw=on,addr=0x41000000'], dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function qemu(script, args, cwd) {
+  const child = spawnSync('sh', [script, ...args], { cwd, input: '', timeout: 15000, maxBuffer: 32768 })
+  if (child.error) throw child.error
+  if (child.status !== 0) throw new Error(child.stderr.toString().trim() || 'QEMU stopped unexpectedly')
+  return child.stdout
+}
+
+function emulate(record) {
+  const data = []
+  const cpu = createMachine(readFileSync(join(root, 'build/machine.wasm')), readFileSync(kernel), byte => {
+    if (data.length >= 32768) throw new Error('Guest result too large')
+    data.push(byte)
+  }, record)
+  for (let i = 0; i < 300; i++) {
+    const status = cpu.step(100000)
+    if (status === 2) return Buffer.from(data)
+    if (status !== 0) throw new Error('Guest stopped at 0x' + (cpu.pc() >>> 0).toString(16))
+  }
+  throw new Error('Virtual CPU instruction limit reached')
+}
+
+export async function runApp(program, input, wasm) {
+  const record = bootRecord({ program, input, batch: true })
+  const bytes = wasm ? emulate(record) : await withBoot(record, qemu)
+  let result
+  const frames = serialReader(() => {}, (tag, payload) => {
+    if (tag !== 'R' || result || payload.length < 2 || payload.length > 4098) {
+      throw new Error('Unexpected guest response')
+    }
+    result = Buffer.from(payload)
+  })
+  for (const byte of bytes) frames.push(byte)
+  frames.end()
+  if (!result || bytes.subarray(-6).toString() !== '\nPASS\n') throw new Error('Guest did not shut down cleanly')
+  const status = result.readUInt16BE()
+  if (status > 255) {
+    const messages = ['Invalid application ELF', 'Insufficient memory or task slots',
+      'Application time limit reached', 'Application fault', 'Output exceeds 4096 bytes', 'No application loaded']
+    throw new Error(messages[status - 256] ?? 'Guest error ' + status)
+  }
+  return { status, output: result.subarray(2) }
+}
