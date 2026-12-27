@@ -156,6 +156,15 @@ test('Wasm and QEMU handle multiple UART buffers, clean EOF and cancelled partia
   assert.match(output.toString(), /\nPASS\n$/)
 })
 
+test('a closed pipe clears an inner draft and shuts down both consoles', () => {
+  const input = 'nest\recho dropped'
+  for (const mode of [[], ['--wasm']]) {
+    const log = invoke(['shell', ...mode], input).stdout.toString()
+    assert.doesNotMatch(log, /^\| dropped$/m)
+    assert.match(log, /\| PASS\nBoard powered off\.\nblood> \nPASS\n$/)
+  }
+})
+
 // Node terminals read on demand. A normal pipe can hide a missing request for the next key.
 const noPrefetch = "import { setDefaultHighWaterMark } from 'node:stream'; setDefaultHighWaterMark(false, 0)"
 for (const [board, args] of [

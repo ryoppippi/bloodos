@@ -77,15 +77,15 @@ priv fn twins() needs { Syscall } {
     write(", then cat world.\nCtrl+Z detaches. halt shuts down the current OS.\n")
 }
 
-priv fn nest(live: bool, text: [u8]) -> bool needs { Syscall } {
+priv fn nest(mut keyboard: Keyboard, text: [u8]) needs { Syscall } {
     let target = 0u64
     if text.len() != 0 {
-        let .Some(value) = decimal(text) else { write("Usage: nest [PID]\n"); return true }
-        if value == 0 { write("Usage: nest [PID]\n"); return true }
+        let .Some(value) = decimal(text) else { write("Usage: nest [PID]\n"); return }
+        if value == 0 { write("Usage: nest [PID]\n"); return }
         target = value
     }
     let pid = Syscall.call(kernel.abi.SPAWN, kernel.abi.BOARD, target)
-    if board_error(pid) { return true }
+    if board_error(pid) { return }
     write("Board PID ")
     number(pid)
     write(" | Ctrl+Z to detach, halt to power off this board.\n")
@@ -95,16 +95,14 @@ priv fn nest(live: bool, text: [u8]) -> bool needs { Syscall } {
         if event > 1 {
             if event == pid << 32 { write("Board powered off.\n") }
             else { write("Board stopped unexpectedly.\n") }
-            return true
+            return
         }
-        key = read_key(live, event)
+        key = read_key(mut keyboard, event)
         if key == 26 {
             write("\nDetached. Resume with nest ")
             number(pid)
             write(".\n")
-            return true
+            return
         }
-        if key == 4 { write("^D\n"); return false }
     }
-    true
 }

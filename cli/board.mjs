@@ -21,8 +21,8 @@ function withBoot(record, launch, image = kernel) {
   })
 }
 
-// Clear any unterminated command before delivering Ctrl+D on a closed pipe.
-const eof = Buffer.of(21, 4)
+// Ctrl+D only closes the foreground shell. Clear any draft at each of the two levels.
+const eof = Buffer.of(21, 4, 21, 4)
 
 export async function runShell(options, wasm, initial) {
   let data

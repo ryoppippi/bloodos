@@ -1,6 +1,6 @@
 namespace kernel.user
 
-test "editing a command removes the last byte and treats CRLF as one ending" {
+test "editing a command removes the last byte" {
     let line = Line {}
     let keys: [u8] = "helt"
     for byte in keys { assert feed(mut line, byte) is .Echo }
@@ -9,8 +9,17 @@ test "editing a command removes the last byte and treats CRLF as one ending" {
     assert feed(mut line, '\r') is .Enter
     assert line.bytes[..line.used].eq("help")
     clear(mut line)
-    assert feed(mut line, '\n') is .Ignore
     assert feed(mut line, '\n') is .Enter
+}
+
+test "one CRLF belongs to the keyboard across a foreground change" {
+    let keyboard = Keyboard { live: false }
+    assert !paired_lf(mut keyboard, '\r')
+    assert paired_lf(mut keyboard, '\n')
+    assert !paired_lf(mut keyboard, '\n')
+    assert !paired_lf(mut keyboard, '\r')
+    assert !paired_lf(mut keyboard, 'x')
+    assert !paired_lf(mut keyboard, '\n')
 }
 
 test "an oversized command is discarded completely, including a valid prefix" {

@@ -169,14 +169,14 @@ priv fn run_pipeline(line: [u8]) needs { Syscall } {
     if saved != 0 { show_status(saved) }
 }
 
-priv fn command(line: [u8], live: bool) -> bool needs { Syscall } {
+priv fn command(line: [u8], mut keyboard: Keyboard) -> bool needs { Syscall } {
     let end = word_end(line)
     let start = if end == line.len() { end } else { end + 1 }
     let name = line[..end]
     let args = line[start..]
     if same(line, "halt") { return false }
     if same(line, "twins") { twins(); return true }
-    if same(name, "nest") { return nest(live, args) }
+    if same(name, "nest") { nest(mut keyboard, args); return true }
     if same(name, "fork") { fork(args); return true }
     if same(line, "help") {
         write("Up / Down    recall a command\n")

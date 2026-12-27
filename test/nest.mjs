@@ -49,3 +49,21 @@ test('fork copies an unfinished command, both sides can write and either can out
   assert.equal(out.match(/Board powered off\./g)?.length, 2)
   assert.match(out, /\nOUTER\nblood> mem\n50\/64 pages free/)
 })
+
+test('resuming with CRLF preserves a draft and Ctrl+D belongs to the foreground OS', () => {
+  const out = boards('nest\r\necho hel\x1anest 3\r\nlo\r\n\x04echo parent\r\nmem\r\nhalt\r\n')
+  assert.match(out, /\| blood> echo hello\n\| hello\n/)
+  assert.match(out, /\| PASS\nBoard powered off\.\nblood> echo parent\nparent\n/)
+  assert.match(out, /50\/64 pages free/)
+})
+
+test('a survivor can fork again and freeing the last board discards its RAM', () => {
+  const out = boards('nest\rwrite x one\r\x1afork 3\rnest 4\rwrite x two\r\x1akill 3\r' +
+    'fork 4\rnest 5\rwrite x three\rcat x\r\x1anest 4\rcat x\rhalt\rkill 5\r' +
+    'nest\rcat x\rhalt\rmem\rhalt\r')
+  assert.match(out, /Forked board 4 as PID 5\./)
+  assert.match(out, /\| blood> cat x\n\| three\n/)
+  assert.match(out, /\| blood> cat x\n\| two\n/)
+  assert.match(out, /\| blood> cat x\n\| File not found\.\n/)
+  assert.match(out, /50\/64 pages free/)
+})

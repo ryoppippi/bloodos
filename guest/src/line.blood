@@ -8,7 +8,6 @@ priv struct Line {
     bytes: [u8; 96] = [0; 96]
     used: u64 = 0
     overflow: bool = false
-    cr: bool = false
 }
 
 @derive(Copy)
@@ -21,9 +20,6 @@ priv fn clear(mut line: Line) {
 }
 
 priv fn feed(mut line: Line, byte: u8) -> Edit {
-    let paired = line.cr && byte == '\n'
-    line.cr = byte == '\r'
-    if paired { return .Ignore }
     if byte == 27 { line.escape = .Lead; return .Ignore }
     let escape = line.escape
     line.escape = .None

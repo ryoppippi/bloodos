@@ -25,23 +25,40 @@ priv fn search() needs { Syscall } {
     }
 }
 
-priv fn read_key(live: bool, poll: u64) -> u64 needs { Syscall } {
+priv struct Keyboard {
+    live: bool
+    cr: bool = false
+}
+
+priv fn paired_lf(mut keyboard: Keyboard, byte: u64) -> bool {
+    let paired = keyboard.cr && byte == '\n'
+    keyboard.cr = byte == '\r'
+    paired
+}
+
+priv fn read_key(mut keyboard: Keyboard, poll: u64) -> u64 needs { Syscall } {
     while true {
         let key = Syscall.call(kernel.abi.READ, poll, 0)
-        if !live || key != 30 { return key }
-        let id = 0u64
-        for _ in 0..4u64 { id = (id << 8) | Syscall.call(kernel.abi.READ, 0, 0) }
-        if id != 0 { let _ = Syscall.call(kernel.abi.SNAPSHOT, id, 0) }
+        if key == kernel.abi.EOF { return key }
+        if keyboard.live && key == 30 {
+            let id = 0u64
+            for _ in 0..4u64 { id = (id << 8) | Syscall.call(kernel.abi.READ, 0, 0) }
+            if id != 0 { let _ = Syscall.call(kernel.abi.SNAPSHOT, id, 0) }
+            continue
+        }
+        // The two bytes can straddle a console switch, even in the middle of a resumed line.
+        if !paired_lf(mut keyboard, key) { return key }
     }
     kernel.abi.EOF
 }
 
 priv fn shell(live: bool) needs { Syscall } {
+    let keyboard = Keyboard { live }
     let line = Line {}
     let history = History {}
     write("BloodOS | Type help for commands.\nblood> ")
     while true {
-        let byte = read_key(live, 0).to_u8()
+        let byte = read_key(mut keyboard, 0).to_u8()
         match feed(mut line, byte) {
             .Echo => {
                 let _ = Syscall.call(kernel.abi.WRITE, byte.to_u64(), 0)
@@ -69,7 +86,7 @@ priv fn shell(live: bool) needs { Syscall } {
             .Enter => {
                 write("\n")
                 remember(mut history, line)
-                if !command(line.bytes[..line.used], live) { return }
+                if !command(line.bytes[..line.used], mut keyboard) { return }
             }
         }
         history.offset = 0
