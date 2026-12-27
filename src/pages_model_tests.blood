@@ -1,0 +1,78 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct PoolCase {
+    used: u64 = 0
+    valid: bool = true
+}
+
+@derive(Copy)
+priv struct PageBudget { clear_neighbours: bool = false }
+
+// Scan in physical order, independently of popcount and trailing_zeros.
+priv fn check_reservation(before: u64, extra: u64, corrupt: bool) -> bool {
+    let frames = Frames { used: before }
+    let expected = before
+    let count = 0u64
+    let pages: [u64; 23] = [0; 23]
+    if extra <= 16 {
+        for i in 0..64u64 {
+            let bit = 1u64 << i
+            if (before & bit) != 0 { continue }
+            pages[count] = 0x40400000 + i * 4096
+            expected |= bit
+            count += 1
+            if count == 7 + extra { break }
+        }
+    }
+    let fits = extra <= 16 && count == 7 + extra
+    let .Some(space) = reserve_image(mut frames, extra) else {
+        return !fits && frames.used == before
+    }
+    if !fits || frames.used != expected || space.count != count ||
+        !std.slice.eq<u64>(space.pages[..count], pages[..count]) { return false }
+
+    let neighbour = reserve(mut frames)
+    let other = frames.used & ~expected
+    release(mut frames, move space)
+    if corrupt { frames.used = 0 }
+    if frames.used != (before | other) { return false }
+    if neighbour is .Some(live) { release(mut frames, move live) }
+    frames.used == before
+}
+
+impl verify.Model<PoolCase, u64> for PageBudget {
+    fn init(_m: Self, mut out: Vec<PoolCase>) {
+        let mask = 0u64
+        out.push(PoolCase {})
+        // An odd stride visits every bit, producing one layout per occupancy.
+        for i in 0..64u64 {
+            mask |= 1u64 << ((i * 17) % 64)
+            out.push(PoolCase { used: mask })
+        }
+    }
+
+    fn actions(_m: Self, _s: PoolCase, mut out: Vec<u64>) {
+        for extra in 0..18u64 { out.push(extra) }
+        out.push(std.u64.MAX)
+    }
+
+    fn step(m: Self, s: PoolCase, extra: u64) -> Option<PoolCase> {
+        .Some(PoolCase { used: s.used, valid: check_reservation(s.used, extra, m.clear_neighbours) })
+    }
+
+    fn check(_m: Self, s: PoolCase, mut broken: Vec<verify.FailureId>) {
+        if !s.valid {
+            broken.push(verify.FailureId.invariant("frames", .Custom("allocation or release")))
+        }
+    }
+}
+
+test "all pool occupancies preserve their neighbours across allocation and release" {
+    let spec = verify.spec<PageBudget, PoolCase, u64>(PageBudget {})
+    let graph = spec.explore(.{ max_states: .Some(80) })
+    assert graph.is_exhausted() && graph.states_len() == 65 && graph.generated_edges() == 1235
+    let mutant = verify.spec<PageBudget, PoolCase, u64>(PageBudget { clear_neighbours: true })
+    let result = mutant.try_explore(.{ max_states: .Some(80) })
+    verify.breaks("free the entire pool", result.verdict, .{}).assert_caught()
+}
