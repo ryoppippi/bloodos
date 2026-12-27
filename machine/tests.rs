@@ -48,15 +48,73 @@ fn svc_and_eret_keep_stacks_and_flags_separate() {
 }
 
 #[test]
-fn user_cannot_disable_mmu_or_power_off() {
-    for word in [0xd518_1000, 0xd400_0002, 0xd69f_03e0] {
+fn user_faults_allow_the_handler_to_resume_another_entry() {
+    for (word, esr) in [
+        (0, 0x0200_0000),
+        (0xffff_ffff, 0x0200_0000),
+        (0x52c0_0000, 0x0200_0000),
+        (0xd518_1000, 0x0200_0000),
+        (0xd400_0002, 0x0200_0000),
+        (0xd400_0003, 0x0200_0000),
+        (0xd69f_03e0, 0x0200_0000),
+        (0xd53b_e029, 0x6232_f921),
+        (0xd503_4fdf, 0x6207_93fe),
+        (0xd503_42ff, 0x6207_d3e4),
+        (0xd503_207f, 0x07e0_0000),
+        (0xd420_0160, 0xf200_000b),
+    ] {
         let mut m = machine();
         m.cpu.x[0] = 0x8400_0008;
-        m.cpu.pstate = 0;
+        m.cpu.x[1] = BASE + 0x100;
+        m.cpu.pstate = NZCV;
         m.code(0, word);
-        assert_eq!(m.run(10), 3);
-        assert_eq!(m.cpu.instruction, word);
-        assert_eq!(m.cpu.pc, BASE);
+        m.code(0xc00, 0xd518_4021);
+        m.code(0xc04, 0xd69f_03e0);
+        m.code(0x100, 0x9100_0442);
+        assert_eq!(m.run(1), 0, "{word:#x}");
+        assert_eq!(m.cpu.pc, BASE + 0xc00);
+        assert_eq!(m.cpu.elr, BASE);
+        assert_eq!(m.cpu.esr, esr, "{word:#x}");
+        assert_eq!(m.cpu.spsr, NZCV);
+        assert_eq!(m.cpu.sctlr, 0);
+        assert_eq!(m.run(3), 0);
+        assert_eq!(m.cpu.pstate, NZCV);
+        assert_eq!(m.cpu.x[2], 1);
+    }
+}
+
+#[test]
+fn unsupported_kernel_instruction_stops_until_boot() {
+    let mut m = machine();
+    m.code(0, 0xffff_ffff);
+    assert_eq!(m.run(1), 3);
+    assert_eq!(m.cpu.instruction, 0xffff_ffff);
+    assert_eq!(m.cpu.pc, BASE);
+    m.code(0, 0xd503_201f);
+    assert_eq!(m.run(1), 3);
+    m.boot(BASE as u32);
+    assert_eq!(m.run(1), 0);
+}
+
+#[test]
+fn user_mmio_aborts_before_device_side_effects() {
+    for (word, address, esr) in [
+        (0xb940_0020, 0x0900_0000, 0x9200_0010),
+        (0xb900_0020, 0x0800_0000, 0x9200_0050),
+    ] {
+        let mut m = machine();
+        m.cpu.pstate = 0;
+        m.cpu.x[0] = 1;
+        m.cpu.x[1] = address;
+        m.devices.receive(42);
+        m.code(0, word);
+        assert_eq!(m.run(1), 0);
+        assert_eq!(m.cpu.pc, BASE + 0xc00);
+        assert_eq!(m.cpu.elr, BASE);
+        assert_eq!(m.cpu.esr, esr);
+        assert_eq!(m.cpu.far, address);
+        assert_eq!(m.devices.mmio(0x0900_0000, 4, None), Some(42));
+        assert_eq!(m.devices.mmio(0x0800_0000, 4, None), Some(0));
     }
 }
 
@@ -320,17 +378,6 @@ fn branch_loop_obeys_the_budget() {
     assert_eq!(m.run(9), 0);
     assert_eq!(m.cpu.x[1], 12);
     assert_eq!(m.cpu.pc, BASE);
-}
-
-#[test]
-fn user_breakpoint_reaches_el1_with_a_syndrome() {
-    let mut m = machine();
-    m.cpu.pstate = 0;
-    m.code(0, 0xd420_0160);
-    assert_eq!(m.run(1), 0);
-    assert_eq!(m.cpu.pc, BASE + 0xc00);
-    assert_eq!(m.cpu.elr, BASE);
-    assert_eq!(m.cpu.esr, 0xf200_000b);
 }
 
 #[test]

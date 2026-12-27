@@ -64,6 +64,8 @@ enable_mmu:
     msr ttbr0_el1, x0
     isb
     mrs x1, sctlr_el1
+    // User tasks cannot put the board to sleep. Trap WFI to EL1.
+    bic x1, x1, #(1 << 16)
     orr x1, x1, #1
     msr sctlr_el1, x1
     isb

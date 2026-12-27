@@ -15,7 +15,7 @@ impl Machine {
         }
         let fault = |status| Fault::Abort(access, va, status);
         if cpu.tcr & 0xc03f != 25 {
-            return Err(Fault::Unsupported);
+            return Err(Fault::UnsupportedTranslation);
         }
         if va >> 39 != 0 {
             return Err(fault(4));
@@ -88,7 +88,7 @@ impl Machine {
         }
         let pa = self.translate(va, access)?;
         let first = size.min(4096 - (va as usize & 4095));
-        if first == size && pa < BASE {
+        if first == size && pa < BASE && !self.cpu.user() {
             return self
                 .devices
                 .mmio(pa, size, write)

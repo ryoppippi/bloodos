@@ -185,6 +185,10 @@ impl Machine {
         let imm = ((i >> 8) & 15) as u64;
         match i {
             0xd503_201f | 0xd503_203f => {} // NOP, YIELD
+            0xd503_207f if c.user() => {
+                c.esr = 0x01 << 26 | 1 << 25 | 0xf << 21;
+                return Ok(c.vector(c.pc, false));
+            }
             0xd503_207f => c.waiting = true,
             _ if matches!(i & 0xffff_f0ff, 0xd503_309f | 0xd503_30bf | 0xd503_30df) => {}
             _ if i & 0xffe0_001f == 0xd400_0001 => {
@@ -200,6 +204,26 @@ impl Machine {
             _ if i & !31 == 0xd53b_e000 && (!c.user() || c.cntkctl & 3 != 0) => c.set(d, FREQ),
             _ if i & !31 == 0xd53b_e020 && (!c.user() || c.cntkctl & 1 != 0) => c.set(d, dev.clock),
             _ if i & !31 == 0xd53b_e040 && (!c.user() || c.cntkctl & 2 != 0) => c.set(d, dev.clock),
+            _ if c.user()
+                && (matches!(
+                    i & !31,
+                    0xd53b_e000 | 0xd53b_e020 | 0xd53b_e040 | 0xd53b_4220 | 0xd51b_4220
+                ) || matches!(i & 0xffff_f0ff, 0xd503_40df | 0xd503_40ff)) =>
+            {
+                let op0 = i >> 19 & 3;
+                // QEMU reports the DAIF immediate fields in reverse order.
+                let (op1, op2) = (i >> 16 & 7, i >> 5 & 7);
+                let (op1, op2) = if op0 == 0 { (op2, op1) } else { (op1, op2) };
+                let crn = i >> 12 & 15;
+                let crm = i >> 8 & 15;
+                let read = i >> 21 & 1;
+                c.esr = 0x18 << 26
+                    | 1 << 25
+                    | u64::from(
+                        op0 << 20 | op2 << 17 | op1 << 14 | crn << 10 | d << 5 | crm << 1 | read,
+                    );
+                return Ok(c.vector(c.pc, false));
+            }
             _ if c.user() => return Err(Fault::Unsupported),
             0xd400_0002 | 0xd400_0003 if c.x[0] as u32 == 0x8400_0008 => c.stopped = 2,
             0xd69f_03e0 if matches!(c.spsr & 31, 0 | 4 | 5) => {

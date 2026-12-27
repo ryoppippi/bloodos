@@ -24,6 +24,7 @@ enum Access {
 #[derive(Debug, PartialEq, Eq)]
 enum Fault {
     Unsupported,
+    UnsupportedTranslation,
     PcAlignment,
     Abort(Access, u64, u64),
 }
@@ -174,7 +175,11 @@ impl Machine {
             self.devices.clock = self.devices.clock.wrapping_add(1);
             match self.cycle() {
                 Ok(next) => self.cpu.pc = next,
-                Err(Fault::Unsupported) => self.cpu.stopped = 3,
+                Err(Fault::Unsupported) if self.cpu.user() => {
+                    self.cpu.esr = 1 << 25;
+                    self.cpu.pc = self.cpu.vector(self.cpu.pc, false);
+                }
+                Err(Fault::Unsupported | Fault::UnsupportedTranslation) => self.cpu.stopped = 3,
                 Err(Fault::PcAlignment) => {
                     self.cpu.esr = 0x22 << 26 | 1 << 25;
                     self.cpu.far = self.cpu.pc;

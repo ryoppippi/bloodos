@@ -14,9 +14,11 @@ Instantiate a fresh module per reset. Supply `env.tx(byte)` as a synchronous UAR
 
 - `ram_ptr()` returns the offset in exported `memory` of 32 MiB of initially zeroed RAM. Copy each ELF load segment to `ram_ptr() + p_paddr - 0x40000000` after checking its bounds.
 - `boot(entry)` resets the processor and devices, preserves RAM and starts at EL1h with interrupts masked.
-- `step(budget)` runs up to the smaller of the budget and 1,000,000 instructions. It returns 0 when runnable, 1 while waiting for input, 2 at PSCI power-off, 3 for an unsupported instruction or translation regime and 4 when the EL1h synchronous exception vector cannot be fetched. Stops from 2 upwards persist until boot.
+- `step(budget)` runs up to the smaller of the budget and 1,000,000 instructions. It returns 0 when runnable, 1 while waiting for input, 2 at PSCI power-off, 3 for an unsupported EL1 instruction or translation regime and 4 when the EL1h synchronous exception vector cannot be fetched. Stops from 2 upwards persist until boot.
 - `rx(byte)` queues the low byte and returns 1 on success or 0 if the 1,024-byte queue is full.
 - `pc()` is the next address or the offending address on failure. `instruction()` is the last fetched word or zero after a failed fetch. `ticks()` counts delivered timer IRQs. `el()` returns 0 or 1.
+
+At EL0, unsupported instructions enter the lower-level synchronous vector as undefined instructions. BRK, trapped WFI and denied counter reads or DAIF operations report their own syndromes. ELR points to the faulting instruction, except for SVC which saves the following address. The guest handler chooses which task to resume. Only EL1 can access MMIO or wait for interrupts. The interpreter always traps EL0 WFI, matching QEMU with SCTLR_EL1.nTWI cleared.
 
 The virtual counter runs at 1 MHz and advances by one per instruction attempt. WFI can skip ahead to an enabled, unmasked timer deadline. Queued UART input can also wake WFI when the guest enables the receive interrupt. The PL011 subset supports data, flags and a receive interrupt on SPI 33. The GICv2 subset models this input and physical timer PPI 30. Idle time does not advance the clock.
 
