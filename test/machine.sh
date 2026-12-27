@@ -5,4 +5,6 @@ build/machine-tests
 llvm-mc -triple=aarch64 -filetype=obj machine/exceptions.S -o build/exceptions.o
 ld.lld -T kernel.ld build/exceptions.o -o build/exceptions.elf
 timeout 10 ./qemu.sh build/exceptions.elf > build/exceptions.log
+llvm-mc -triple=aarch64 -filetype=obj test/pages.S -o build/pages.o
+ld.lld -z max-page-size=4096 -T sdk/app.ld build/pages.o -o build/pages.elf
 node --test test/machine.mjs test/worker.mjs test/boot.mjs test/apps.mjs

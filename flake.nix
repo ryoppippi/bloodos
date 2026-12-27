@@ -262,6 +262,7 @@
                     ./test
                     ./machine
                     ./web
+                    ./sdk/app.ld
                     ./kernel.ld
                     ./qemu.sh
                   ]

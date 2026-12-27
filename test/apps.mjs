@@ -219,3 +219,21 @@ test('strict boots reject a missing or malformed ELF before the shell can run', 
   const valid = session(bootRecord({ program: hello, requireApp: true }), 'app\rhalt\r')
   assert.match(valid.toString(), /Hello, BloodOS!\n/)
 })
+
+test('the loader restores writable data and clears every byte of a reused multi-page BSS', () => {
+  const program = readFileSync('build/pages.elf')
+  const log = session(bootRecord({ program }), 'app\rapp\rmem\rhalt\r').toString()
+  assert.match(log, /app\nK\nblood> app\nK\nblood> mem\n50\/64 pages free/)
+})
+
+test('external tasks cannot modify text, execute data or access protected memory and counters', () => {
+  const program = readFileSync('build/pages.elf')
+  const probes = ['text write', 'data fetch', 'stack fetch', 'boot record', 'shared code',
+    'stack guard', 'physical time', 'virtual time', 'WFI']
+  for (const [i, name] of probes.entries()) {
+    const record = bootRecord({ program, input: Buffer.of(i + 1), allow: ['Input'] })
+    const log = session(record, 'app\rmem\ripc 7\rhalt\r').toString()
+    assert.match(log, /app\nApplication fault\.\nblood> mem\n50\/64 pages free/, name + '\n' + log)
+    assert.match(log, /PID 2 replied with 7/)
+  }
+})

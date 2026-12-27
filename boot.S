@@ -6,6 +6,8 @@ _start:
     mov sp, x0
     adr x0, vectors
     msr vbar_el1, x0
+    // Time is available to applications only through the Clock service.
+    msr cntkctl_el1, xzr
     isb
     bl kernel_main
 power_off:
