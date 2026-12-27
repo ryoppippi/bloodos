@@ -125,7 +125,7 @@ test('twins leaves two independent operating systems at the prompt', () => {
     const log = stdout.toString()
     assert.match(log, /\| blood> write world \nForked board 3 as PID 4\./)
     assert.deepEqual(log.match(/\d\/9 shared/g), ['7/9 shared', '7/9 shared', '0/9 shared', '9/9 shared', '9/9 shared'])
-    assert.match(log, /A board is already suspended/)
+    assert.match(log, /A board already exists/)
     assert.deepEqual(log.match(/^\| (RED|BLUE)$/gm), ['| RED', '| BLUE', '| RED', '| BLUE'])
     assert.match(log, /^Stopped PID 3$/m)
     assert.match(log, /Board powered off\.\nblood> mem\n50\/64 pages free/)

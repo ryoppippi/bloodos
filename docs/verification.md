@@ -131,9 +131,10 @@ exactly once after the next attach. Time slices must stand still for a frozen
 board and grow for a live one. A board is also forked in the middle of a prime
 search. Stopping the search in one copy must leave the other running. Slice
 counts depend on the host, so these tests assert the same conditions on each
-machine without comparing the two transcripts byte for byte. The check that a
-finished board waits as `done` runs only on the Wasm board, where the test can
-step the CPU until nothing is left to schedule.
+machine without comparing the two transcripts byte for byte. Two checks run only
+on the Wasm board, where the test controls every CPU step. One waits until
+nothing is left to schedule and finds the finished board listed as `done`. The
+other detaches in the middle of a long line.
 
 The fork model above checks block selection in a finite domain. These
 machine runs exercise the fault handler, register copies and page tables

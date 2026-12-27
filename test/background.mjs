@@ -88,6 +88,7 @@ test('a finished board holds its output and memory until someone collects it', (
   assert.match(rest, /^3    board   done +\d+    0\/9 shared$/m)
   assert.equal(rest.match(/^No such board\. Try ps\.$/gm)?.length, 2)
   assert.match(rest, /43\/64 pages free[^]*\| PASS\nBoard powered off\.\nblood> mem\n50\/64 pages free/)
+  assert.equal(board.text().match(/^\| 4$/gm)?.length, 1)
 })
 
 test('detaching late in a long line keeps all of it', () => {

@@ -248,6 +248,7 @@ async function run() {
     await twins.keyboard.insertText('run\n')
     await transcriptOf('| Started primes, PID 3').waitFor()
     await twins.locator('#detach-board').click()
+    await transcriptOf('Detached. Resume with nest 5.').waitFor()
     await twins.keyboard.insertText('bg 5\n')
     await transcriptOf('Board PID 5 runs in the background. Return with nest 5.').waitFor()
     const slices = await live()
