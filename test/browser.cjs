@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { readFile } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
-const { chromium } = require('playwright-core')
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core')
 
 async function run() {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
@@ -21,7 +21,7 @@ async function run() {
       await page.keyboard.type(text)
       await page.keyboard.press('Enter')
     }
-    await page.goto(pathToFileURL('build/bloodos.html').href)
+    await page.goto(pathToFileURL(process.argv[2] || 'build/bloodos.html').href)
     await state('idle')
     await output('EL0 kernel read denied')
     assert.equal(await page.locator('#ticks').textContent(), '6')

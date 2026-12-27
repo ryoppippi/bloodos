@@ -122,6 +122,16 @@
               if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/open" else "${pkgs.xdg-utils}/bin/xdg-open"
             } "$file"
           '';
+          browserTest = pkgs.writeShellScript "bloodos-test-browser" ''
+            export PLAYWRIGHT_CORE=${pkgs.playwright-driver}
+            export CHROME="''${CHROME:-${
+              if pkgs.stdenv.hostPlatform.isDarwin then
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+              else
+                lib.getExe pkgs.chromium
+            }}"
+            exec ${lib.getExe pkgs.nodejs_24} ${./test/browser.cjs} ${web}/bloodos.html
+          '';
           launch = pkgs.writeShellApplication {
             name = "bloodos";
             runtimeInputs = [ pkgs.qemu ];
@@ -139,6 +149,11 @@
             type = "app";
             program = "${openWeb}";
             meta.description = "Open the offline BloodOS console in the default browser";
+          };
+          apps.test-browser = {
+            type = "app";
+            program = "${browserTest}";
+            meta.description = "Exercise the offline page in a fresh headless Chrome profile";
           };
           devShells.default = pkgs.mkShellNoCC {
             packages = developmentTools;
