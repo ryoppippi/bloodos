@@ -11,7 +11,8 @@ pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
     if entry < BASE.to_u32() { return 1 }
     let b = Board {}
     reset(mut b, entry)
-    let line: [u8; 128] = [0; 128]
+    // As long as the outer log. A repeated line never loses more than the log would.
+    let line: [u8; 1024] = [0; 1024]
     let length = 0u64
     let prefix = true
     let pending = 0u64
