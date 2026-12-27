@@ -8,8 +8,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 const cli = resolve('cli/main.mjs')
+const commandTimeout = 60000
 function invoke(args, input = '', cwd = process.cwd(), code = 0) {
-  const run = spawnSync(process.execPath, [cli, ...args], { cwd, input, timeout: 60000 })
+  const run = spawnSync(process.execPath, [cli, ...args], { cwd, input, timeout: commandTimeout })
   assert.ifError(run.error)
   assert.equal(run.status, code, run.stderr.toString())
   return run
@@ -36,7 +37,7 @@ test('preparation follows the parsed command with options in either order', t =>
   for (const name of ['serve', 'lab']) {
     for (const args of [[name, '--port', '0'], ['--port', '0', name], ['--port=0', name]]) {
       const result = spawnSync(process.execPath, [cli, ...args], {
-        cwd: dir, env: { ...process.env, BLOODOS_BUILDER: builder }, encoding: 'utf8', timeout: 5000,
+        cwd: dir, env: { ...process.env, BLOODOS_BUILDER: builder }, encoding: 'utf8', timeout: commandTimeout,
       })
       assert.ifError(result.error)
       assert.equal(result.status, 1)
@@ -194,7 +195,7 @@ for (const [command, args] of [
     const tmp = mkdtempSync(join(tmpdir(), 'bloodos-missing-'))
     t.after(() => rmSync(tmp, { recursive: true, force: true }))
     const result = spawnSync(process.execPath, [cli, ...args], {
-      env: { ...process.env, BLOODOS_BUILDER: undefined, PATH: tmp, TMPDIR: tmp }, input: '', timeout: 5000,
+      env: { ...process.env, BLOODOS_BUILDER: undefined, PATH: tmp, TMPDIR: tmp }, input: '', timeout: commandTimeout,
     })
     assert.ifError(result.error)
     assert.equal(result.status, 1)
@@ -215,8 +216,8 @@ for (const [command, args, signal, exit] of [
     const stub = [
       '#!' + process.execPath,
       "const fs = require('node:fs')",
-      args[0] === 'shell' ? "process.stdout.write('x'.repeat(2 * 1024 * 1024))" : '',
       "fs.writeFileSync(" + JSON.stringify(ready) + ", String(process.pid))",
+      args[0] === 'shell' ? "process.stdout.write('x'.repeat(2 * 1024 * 1024))" : '',
       'setTimeout(() => process.exit(1), 10000)',
     ]
     writeFileSync(join(dir, command), stub.join('\n'), { mode: 0o700 })
@@ -224,18 +225,19 @@ for (const [command, args, signal, exit] of [
     const child = spawn(process.execPath, [cli, ...args], {
       cwd: dir, env: { ...process.env, BLOODOS_BUILDER: undefined, TMPDIR: dir, PATH: dir + ':' + process.env.PATH },
     })
-    const closed = once(child, 'close', { signal: AbortSignal.timeout(8000) })
     try {
-      const deadline = Date.now() + 5000
+      const starting = AbortSignal.timeout(commandTimeout)
       while (!existsSync(ready) || !readFileSync(ready).length) {
-        assert.ok(child.exitCode === null && Date.now() < deadline, 'worker did not start')
-        await delay(10)
+        assert.ok(child.exitCode === null && child.signalCode === null, 'launcher exited before the worker started')
+        await delay(10, undefined, { signal: starting })
       }
       const pid = Number(readFileSync(ready, 'utf8'))
       if (args[0] === 'shell' && !child.stdout.readableLength) {
-        await once(child.stdout, 'readable', { signal: AbortSignal.timeout(2000) })
+        await once(child.stdout, 'readable', { signal: starting })
       }
-      child.kill(signal)
+      // Under emulation, starting the two Node processes can outlast the shutdown budget.
+      const closed = once(child, 'close', { signal: AbortSignal.timeout(3000) })
+      assert.ok(child.kill(signal))
       assert.deepEqual(await closed, [exit, null])
       assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('bloodos-')), [])
       assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
