@@ -1,0 +1,66 @@
+namespace kernel
+
+priv const BOARD_RAM: u64 = 0x42000000
+priv const LARGE_PAGE: u64 = 0x200000
+priv const BOARD_BLOCKS: u64 = 9
+
+priv fn board_block(index: u64) -> u64 {
+    // Keep the entire 2 MiB block containing the outer boot record out of EL0.
+    let offset = if index < 4 { index } else { index + 1 }
+    0x40800000 + offset * LARGE_PAGE
+}
+
+priv fn board_pid(state: System) -> u64 {
+    for task in state.tasks {
+        if task.kind == kernel.abi.BOARD { return task.pid }
+    }
+    0
+}
+
+priv fn board_start(mut state: System) -> u64 needs { Mmu } {
+    let entry = Mmu.board_entry()
+    if entry == 0 { return kernel.abi.NO_BOARD }
+    let current = board_pid(state)
+    if current != 0 { return current }
+    let pid = claim(mut state, kernel.abi.BOARD)
+    let .Some(slot) = locate(state, pid) else { return 0 }
+    map_user(state.tasks[slot].space)
+    let table = state.tasks[slot].space.pages[1]
+    let first = (BOARD_RAM >> 21) & 511
+    for i in 0..BOARD_BLOCKS {
+        Mmu.entry(table, first + i, board_block(i) | NORMAL | USER | PXN | UXN | BLOCK)
+    }
+    state.tasks[slot].context.pc = entry
+    state.tasks[slot].context.x[1] = BOARD_RAM
+    state.tasks[slot].context.x[2] = BOARD_BLOCKS * LARGE_PAGE
+    state.tasks[slot].wait = .Console
+    pid
+}
+
+priv fn connect(mut state: System, pid: u64, byte: u64) -> bool {
+    let .Some(slot) = locate(state, pid) else { return false }
+    if byte > kernel.abi.ATTACH || state.tasks[slot].kind != kernel.abi.BOARD ||
+        !(state.tasks[slot].wait is .Console) || !(state.tasks[0].wait is .Ready) { return false }
+    state.tasks[0].wait = .Child(pid)
+    wake(mut state.tasks[slot], byte)
+    true
+}
+
+priv fn request_key(mut state: System, slot: u64, poll: u64) -> bool {
+    let .Child(pid) = state.tasks[0].wait else { return false }
+    if pid != state.tasks[slot].pid || state.tasks[slot].kind != kernel.abi.BOARD || poll > 1 { return false }
+    state.tasks[slot].wait = .Console
+    wake(mut state.tasks[0], poll)
+    true
+}
+
+priv fn board_service(mut state: System, slot: u64, op: u64, arg: u64) -> u64 needs { Mmio } {
+    if op == kernel.abi.READ {
+        let _ = request_key(mut state, slot, arg)
+    }
+    if op == kernel.abi.WRITE && (arg == 8 || arg == 10 || (arg >= 32 && arg <= 126)) {
+        put(arg.to_u8())
+        return 1
+    }
+    0
+}

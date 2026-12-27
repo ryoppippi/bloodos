@@ -1150,7 +1150,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   kbd.addEventListener('keydown', function (event) {
     if (event.isComposing || event.metaKey || event.altKey) return;
     if (event.ctrlKey) {
-      if (event.key === 'd' || event.key === 'u' || (event.key === 'c' && getSelection().isCollapsed)) {
+      if (event.key === 'd' || event.key === 'u' || event.key === 'z' || (event.key === 'c' && getSelection().isCollapsed)) {
         event.preventDefault();
         if (send([event.key.charCodeAt(0) & 31]) && event.key !== 'd') resetKeyboard();
       }

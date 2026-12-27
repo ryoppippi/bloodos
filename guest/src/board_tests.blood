@@ -1,0 +1,38 @@
+namespace kernel
+
+test "the board has a private RAM window outside both the frame pool and boot record" {
+    assert BOARD_RAM % LARGE_PAGE == 0
+    assert BOARD_RAM >= 0x42000000
+    assert BOARD_BLOCKS * LARGE_PAGE > BOOT_BUFFER - 0x40000000 + MAX_ELF + 16384
+    for i in 0..BOARD_BLOCKS {
+        let address = board_block(i)
+        assert address >= 0x40800000 && address + LARGE_PAGE <= 0x42000000
+        assert address % LARGE_PAGE == 0 && address != BOOT_BUFFER
+        for j in 0..i { assert board_block(j) != address }
+    }
+}
+
+test "the shell and its board take turns and cannot connect to another task" {
+    let state = System {}
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert claim(mut state, kernel.abi.PRIMES) == 3
+    assert board_pid(state) == 0
+    assert claim(mut state, kernel.abi.BOARD) == 4
+    assert board_pid(state) == 4
+    state.tasks[3].wait = .Console
+    assert !connect(mut state, 3, 42)
+    assert !connect(mut state, 4, 258)
+    assert connect(mut state, 4, 65)
+    assert state.tasks[0].wait is .Child(4)
+    assert state.tasks[3].wait is .Ready && state.tasks[3].context.x[0] == 65
+    assert !connect(mut state, 4, 42)
+    assert !request_key(mut state, 2, 1)
+    assert request_key(mut state, 3, 0)
+    assert state.tasks[3].wait is .Console && state.tasks[0].wait is .Ready
+    assert !request_key(mut state, 3, 1)
+    assert connect(mut state, 4, kernel.abi.EOF)
+    assert reap(mut state, 4, 0)
+    assert state.tasks[0].wait is .Ready && state.tasks[0].context.x[0] == 4u64 << 32
+    assert board_pid(state) == 0 && free_pages(state.frames) == 43
+}

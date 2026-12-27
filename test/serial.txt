@@ -6,6 +6,7 @@ blood> x\b \bhelp
 Up / Down    recall a command
 ps           list tasks
 app          run the loaded ELF
+nest         boot or resume a board
 upper lower  change ASCII case
 wc [-l|-w|-c] count lines, words, bytes
 | < > >>     pipe, read, save, append

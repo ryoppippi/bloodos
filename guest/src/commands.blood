@@ -11,6 +11,7 @@ priv fn show_tasks() needs { Syscall } {
         if pid < 10 { write("  ") } else if pid < 100 { write(" ") }
         if kind == kernel.abi.SHELL { write("  shell   ") }
         if kind == kernel.abi.ECHO { write("  echo    ") }
+        if kind == kernel.abi.BOARD { write("  board   ") }
         if kind == kernel.abi.PRIMES { write("  primes  ") }
         if Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.BLOCKED) == 1 {
             write("wait   ")
@@ -163,16 +164,40 @@ priv fn run_pipeline(line: [u8]) needs { Syscall } {
     if saved != 0 { show_status(saved) }
 }
 
-priv fn command(line: [u8]) -> bool needs { Syscall } {
+priv fn nest(live: bool) -> bool needs { Syscall } {
+    let pid = Syscall.call(kernel.abi.SPAWN, kernel.abi.BOARD, 0)
+    if pid == kernel.abi.NO_BOARD { write("No further board in this image.\n"); return true }
+    if pid == 0 { write("No free process slot.\n"); return true }
+    write("Board PID ")
+    number(pid)
+    write(" | Ctrl+Z to detach, halt to power off this board.\n")
+    let key = kernel.abi.ATTACH
+    while true {
+        let event = Syscall.call(kernel.abi.CONNECT, pid, key)
+        if event > 1 {
+            if event == pid << 32 { write("Board powered off.\n") }
+            else { write("Board stopped unexpectedly.\n") }
+            return true
+        }
+        key = read_key(live, event)
+        if key == 26 { write("\nDetached. Use nest to resume.\n"); return true }
+        if key == 4 { write("^D\n"); return false }
+    }
+    true
+}
+
+priv fn command(line: [u8], live: bool) -> bool needs { Syscall } {
     let end = word_end(line)
     let start = if end == line.len() { end } else { end + 1 }
     let name = line[..end]
     let args = line[start..]
     if same(line, "halt") { return false }
+    if same(line, "nest") { return nest(live) }
     if same(line, "help") {
         write("Up / Down    recall a command\n")
         write("ps           list tasks\n")
         write("app          run the loaded ELF\n")
+        write("nest         boot or resume a board\n")
         write("upper lower  change ASCII case\n")
         write("wc [-l|-w|-c] count lines, words, bytes\n")
         write("| < > >>     pipe, read, save, append\n")

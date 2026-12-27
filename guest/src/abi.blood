@@ -37,6 +37,7 @@ pub const COPY: u64 = 9
 pub const BYTES: u64 = 10
 pub const WORDS: u64 = 11
 pub const LINES: u64 = 12
+pub const BOARD: u64 = 13
 
 pub const EXEC: u64 = 15
 pub const BOOT_FLAGS: u64 = 16
@@ -49,7 +50,10 @@ pub const STORE: u64 = 22
 pub const APPEND: u64 = 23
 pub const REMOVE: u64 = 24
 pub const SNAPSHOT: u64 = 25
+pub const CONNECT: u64 = 26
+pub const NO_BOARD: u64 = 1 << 32
 pub const EOF: u64 = 256
+pub const ATTACH: u64 = 257
 
 pub const BAD_IMAGE: u64 = 256
 pub const NO_SPACE: u64 = 257

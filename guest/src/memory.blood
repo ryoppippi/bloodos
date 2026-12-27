@@ -4,6 +4,7 @@ priv extern service Mmu {
     fn copy(destination: u64, source: u64, length: u64) = "copy_block"
     fn zero(page: u64) = "zero_page"
     fn entry(page: u64, index: u64, value: u64) = "table_entry"
+    fn board_entry() -> u64 = "board_entry"
     fn writable_start() -> u64 = "writable_start"
     fn enable(root: u64) = "enable_mmu"
     fn activate(root: u64) = "activate_root"

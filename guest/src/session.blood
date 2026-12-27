@@ -14,6 +14,7 @@ priv struct Session {
     input: Bytes = Bytes {}
     output: Bytes = Bytes {}
     status: u64 = 0
+    unread: u64 = kernel.abi.EOF
 }
 
 priv fn next_byte(mut input: Bytes) -> u64 {
