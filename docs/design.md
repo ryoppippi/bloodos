@@ -18,9 +18,9 @@ Blood kernel + boot.S + runtime.S        Built-ins + user.S + runtime.S
 
 The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../tools/build.blood) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
 
-QEMU loads the kernel directly. Its [board configuration](../cli/qemu.json) advances virtual time by 1,024 ns per instruction while the CPU is running. This keeps the 10 ms boot slices independent of host scheduling. In particular, a descheduled emulator cannot spend a whole guest quantum between arming the timer and returning to EL0. The Wasm board uses 1,000 ns per instruction attempt. Both report eight whole milliseconds for the [same short loop](../test/clock.S). [The Wasm loader](../web/vm.mjs) checks the kernel's ELF64 headers, physical ranges and entry point before copying its load segments into a fresh machine. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
+QEMU loads the kernel directly. Its [board configuration](../cli/qemu.json) advances virtual time by 1,024 ns per instruction while the CPU is running. This keeps the 10 ms boot slices independent of host scheduling. In particular, a descheduled emulator cannot spend a whole guest quantum between arming the timer and returning to EL0. The Wasm board uses 1,000 ns per instruction attempt. Both report eight whole milliseconds for the [same short loop](../test/clock.S). The [JavaScript adapter](../web/vm.mjs) copies the image into Wasm memory. The [Blood loader](../machine/src/loader.blood) checks the kernel's ELF64 headers, physical ranges and entry point before copying the load segments into guest RAM. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
 
-The keyboard sends printable ASCII and editing control bytes. A command button sends Ctrl+U, the command and a carriage return together. The shell owns the only line editor, so cancelling a partially typed or overlong line works on both machines.
+The keyboard sends printable ASCII and editing control bytes. A command button sends Ctrl+U, the command and a carriage return together. The [guest shell](../guest/src/line.blood) handles editing and cancellation, so both machines can clear a partial or overlong line in the same way.
 
 The browser worker runs bounded batches and stops scheduling batches on an idle WFI. An input message wakes it. Pause holds input until resume. Reboot discards the worker and constructs a new instance with zero-filled RAM. The virtual timer advances at one count per instruction attempt with a nominal 1 MHz frequency. `uptime` is guest time. The processor panel samples the execution rate of complete batches and reports timer IRQs, UART bytes, PC and the last instruction.
 
@@ -49,7 +49,7 @@ Each process owns three translation pages and four stack frames, all scrubbed be
 
 ## Boot record and ELF loader
 
-[The host](../web/boot.mjs) supplies a flat byte array through QEMU's raw loader or a copy into Wasm memory. Only a completely zeroed 32-byte header denotes an absent record and starts an empty shell. Integer fields are little-endian.
+The [Blood frontend](../frontend/src/protocol.blood) encodes the boot record for both the browser and the [Node.js launcher](../web/boot.mjs). The host passes these bytes to QEMU's raw loader or copies them into Wasm memory. Only a completely zeroed 32-byte header denotes an absent record and starts an empty shell. Integer fields are little-endian.
 
 | Byte offset | Meaning |
 | --- | --- |
@@ -104,6 +104,6 @@ Each SDK compilation has its own directory, package, home and Blood database. Th
 
 ## Console
 
-The page embeds [the board](../machine/src) and [the frontend](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for line editing, ANSI filtering, framing, snapshot sequence numbers, boot records and counterexample replay. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
+The page embeds [the board](../machine/src) and [the frontend](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for ANSI filtering, framing, snapshot sequence numbers, boot records and counterexample replay. When a mobile keyboard replaces text, the [input adapter](../frontend/src/input.blood) translates the change into backspaces and new bytes for the guest. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
 
 The terminal accepts printable ASCII, wraps at 512 columns and keeps escape state across packets. A completed line belongs to the host transcript. Clearing the display keeps the editable row and rebooting starts a fresh row. The guest retains control of its command history and editing rules.
