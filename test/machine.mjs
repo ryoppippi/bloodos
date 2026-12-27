@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createMachine } from '../web/vm.mjs'
@@ -120,4 +121,43 @@ test('typing between worker slices preserves round-robin order', () => {
   const slices = Array.from(serial.matchAll(/primes +ready +(\d+)/g), hit => Number(hit[1]))
   assert.equal(slices.length, 2)
   assert.ok(slices.every(n => n >= 20), `Worker lost turns during input: ${slices}`)
+})
+
+function compareSession(input) {
+  const board = spawnSync('./qemu.sh', ['build/kernel.elf'], { input, timeout: 10000 })
+  if (board.error) throw board.error
+  assert.equal(board.status, 0, board.stderr.toString())
+  const output = []
+  const cpu = createMachine(wasm, kernel, byte => output.push(byte))
+  assert.equal(drive(cpu), 1)
+  for (const byte of Buffer.from(input)) assert.equal(cpu.rx(byte), 1)
+  assert.equal(drive(cpu), 2)
+  assert.deepEqual(Buffer.from(output), board.stdout)
+  const serial = board.stdout.toString()
+  assert.ok(serial.endsWith('\nPASS\n'), serial)
+  return serial
+}
+
+test('a full process table recovers without reviving an old PID on either machine', () => {
+  const log = compareSession('run\r'.repeat(6) +
+    'run\rfault\rmem\rkill 4\rfault\rrun primes\rkill 4\ripc 0\r' +
+    'kill 3\rkill 5\rkill 6\rkill 7\rkill 8\rkill 10\rmem\rhalt\r')
+  assert.equal(log.match(/No free process slot\./g).length, 2)
+  assert.match(log, /\n8\/64 pages free/)
+  assert.match(log, /PID 9 stopped\. Kernel read denied\./)
+  assert.match(log, /Started primes, PID 10\nblood> kill 4\nNo such process\./)
+  assert.match(log, /PID 2 replied with 0/)
+  assert.match(log, /\n50\/64 pages free/)
+})
+
+test('overlong input never performs a partial write and Ctrl-D closes the same clean session', () => {
+  const limit = 'x'.repeat(80)
+  const log = compareSession('write note ' + limit + '\r\nwrite note ' + limit + 'y\r' +
+    'write note ' + 'z'.repeat(86) + '\rcat note\ripc 4294967296\r' +
+    'halt\x03echo ' + 'e'.repeat(91) + '\r\x04')
+  assert.match(log, /Limit is 80 bytes per file\./)
+  assert.match(log, /Line too long\. Limit is 96 bytes\./)
+  assert.ok(log.includes('blood> cat note\n' + limit + '\n'))
+  assert.match(log, /Expected 0 to 4294967295\./)
+  assert.match(log, /halt\^C\nblood> echo e{91}\ne{91}\n/)
 })
