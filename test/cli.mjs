@@ -165,3 +165,39 @@ for (const [command, args, signal, exit] of [
     }
   })
 }
+
+test('file edits, overflow and fault recovery agree after hundreds of task switches', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'bloodos-long-'))
+  try {
+    const commands = []
+    const files = new Map()
+    for (let i = 0; i < 24; i++) {
+      const name = 'f' + i % 8
+      const text = 'Field' + i + 'AaBcD'.repeat(12)
+      const append = 'app < ' + name + ' | lower | app | lower >> ' + name
+      commands.push('echo ' + text + ' | app > ' + name, append, append, append,
+        'ipc ' + (4294967295 - i), 'fault', 'mem')
+      const line = text + '\n'
+      files.set(name, line.toUpperCase() + line.toLowerCase().repeat(3))
+    }
+    for (const name of files.keys()) commands.push('cat ' + name)
+    const input = [...commands, 'halt', ''].join('\r')
+    function run(mode) {
+      const path = join(tmp, mode.length ? 'wasm.bfs' : 'qemu.bfs')
+      const { stdout } = invoke(['shell', ...mode, 'build/upper.elf', '--save', path], input)
+      return { text: stdout.toString(), files: readFileSync(path) }
+    }
+    const result = run([])
+    assert.deepEqual(result, run(['--wasm']))
+    for (const line of ['Limit is 512 bytes per file.', 'PID 2 replied with ',
+      'stopped. Kernel read denied.', '50/64 pages free']) {
+      assert.equal(result.text.split(line).length - 1, 24)
+    }
+    for (const [name, data] of files) {
+      assert.ok(result.text.includes('blood> cat ' + name + '\n' + data + 'blood> '))
+      assert.ok(result.files.includes(name + data))
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
