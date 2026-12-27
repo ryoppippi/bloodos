@@ -29,7 +29,7 @@ for (const [name, app] of Object.entries(examples)) images[name + '.elf'] = app.
 assert.deepEqual(Object.keys(images).sort(), readdirSync('build').filter(name => /\.(elf|wasm)$/.test(name)).sort())
 for (const [name, encoded] of Object.entries(images)) {
   const file = readFileSync('build/' + name)
-  assert.ok(file.equals(Buffer.from(encoded, 'base64')), name + ' differs between the page and the archive')
+  assert.ok(file.length && file.equals(Buffer.from(atob(encoded), 'latin1')), name + ' differs between the page and the archive')
 }
 JS
 
