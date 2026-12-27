@@ -169,70 +169,20 @@ priv fn run_pipeline(line: [u8]) needs { Syscall } {
     if saved != 0 { show_status(saved) }
 }
 
-priv fn board_error(pid: u64) -> bool needs { Syscall } {
-    if pid == kernel.abi.NO_BOARD { write("No further board in this image.\n") }
-    else if pid == kernel.abi.BAD_BOARD { write("No such suspended board. Try ps.\n") }
-    else if pid == kernel.abi.TWO_BOARDS { write("Two boards. Use nest PID or kill PID.\n") }
-    else if pid == 0 { write("No free process slot.\n") }
-    else { return false }
-    true
-}
-
-priv fn fork(text: [u8]) needs { Syscall } {
-    let .Some(source) = decimal(text) else { write("Usage: fork PID\n"); return }
-    let pid = Syscall.call(kernel.abi.FORK_BOARD, source, 0)
-    if board_error(pid) { return }
-    write("Forked board ")
-    number(source)
-    write(" as PID ")
-    number(pid)
-    write(". 18 MiB shared until written.\n")
-}
-
-priv fn nest(live: bool, text: [u8]) -> bool needs { Syscall } {
-    let target = 0u64
-    if text.len() != 0 {
-        let .Some(value) = decimal(text) else { write("Usage: nest [PID]\n"); return true }
-        if value == 0 { write("Usage: nest [PID]\n"); return true }
-        target = value
-    }
-    let pid = Syscall.call(kernel.abi.SPAWN, kernel.abi.BOARD, target)
-    if board_error(pid) { return true }
-    write("Board PID ")
-    number(pid)
-    write(" | Ctrl+Z to detach, halt to power off this board.\n")
-    let key = kernel.abi.ATTACH
-    while true {
-        let event = Syscall.call(kernel.abi.CONNECT, pid, key)
-        if event > 1 {
-            if event == pid << 32 { write("Board powered off.\n") }
-            else { write("Board stopped unexpectedly.\n") }
-            return true
-        }
-        key = read_key(live, event)
-        if key == 26 {
-            write("\nDetached. Resume with nest ")
-            number(pid)
-            write(".\n")
-            return true
-        }
-        if key == 4 { write("^D\n"); return false }
-    }
-    true
-}
-
 priv fn command(line: [u8], live: bool) -> bool needs { Syscall } {
     let end = word_end(line)
     let start = if end == line.len() { end } else { end + 1 }
     let name = line[..end]
     let args = line[start..]
     if same(line, "halt") { return false }
+    if same(line, "twins") { twins(); return true }
     if same(name, "nest") { return nest(live, args) }
     if same(name, "fork") { fork(args); return true }
     if same(line, "help") {
         write("Up / Down    recall a command\n")
         write("ps           list tasks\n")
         write("app          run the loaded ELF\n")
+        write("twins        fork a running OS\n")
         write("nest [PID]   boot or resume a board\n")
         write("fork PID     copy a suspended board\n")
         write("upper lower  change ASCII case\n")

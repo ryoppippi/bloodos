@@ -1,0 +1,110 @@
+namespace kernel.user
+
+priv fn board_error(pid: u64) -> bool needs { Syscall } {
+    if pid == kernel.abi.NO_BOARD { write("No further board in this image.\n") }
+    else if pid == kernel.abi.BAD_BOARD { write("No such suspended board. Try ps.\n") }
+    else if pid == kernel.abi.TWO_BOARDS { write("Two boards. Use nest PID or kill PID.\n") }
+    else if pid == 0 { write("No free process slot.\n") }
+    else { return false }
+    true
+}
+
+priv fn copy_board(source: u64) -> u64 needs { Syscall } {
+    let pid = Syscall.call(kernel.abi.FORK_BOARD, source, 0)
+    if board_error(pid) { return 0 }
+    write("Forked board ")
+    number(source)
+    write(" as PID ")
+    number(pid)
+    write(". 18 MiB shared until written.\n")
+    pid
+}
+
+priv fn fork(text: [u8]) needs { Syscall } {
+    let .Some(source) = decimal(text) else { write("Usage: fork PID\n"); return }
+    let _ = copy_board(source)
+}
+
+priv fn type_keys(pid: u64, keys: [u8]) -> bool needs { Syscall } {
+    let key = kernel.abi.ATTACH
+    let next = 0u64
+    while true {
+        let event = Syscall.call(kernel.abi.CONNECT, pid, key)
+        if event > 1 { write("\nBoard stopped unexpectedly.\n"); return false }
+        key = kernel.abi.EOF
+        // Wait for the actual WFI. A running CPU can poll before the shell has echoed the previous key.
+        if event != 0 { continue }
+        if next == keys.len() { write("\n"); return true }
+        key = keys[next].to_u64()
+        next += 1
+    }
+    false
+}
+
+priv fn twins() needs { Syscall } {
+    let count = Syscall.call(kernel.abi.PROCESS, 0, kernel.abi.SLOTS)
+    let available = 0u64
+    for slot in 0..count {
+        let kind = Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.PROGRAM)
+        if kind == kernel.abi.BOARD {
+            write("A board is already suspended. Use ps and nest PID.\n")
+            return
+        }
+        if kind == 0 { available += 1 }
+    }
+    if available < 2 { write("Twins needs two free process slots.\n"); return }
+    let first = Syscall.call(kernel.abi.SPAWN, kernel.abi.BOARD, 0)
+    if board_error(first) { return }
+    write("Booting BloodOS inside PID ")
+    number(first)
+    write(". Watch where the typing stops.\n")
+    if !type_keys(first, "write world ") { return }
+    let second = copy_board(first)
+    if second == 0 { return }
+    write("PID ")
+    number(first)
+    write(" resumes the line\n")
+    if !type_keys(first, "RED\rcat world\r") { return }
+    write("PID ")
+    number(second)
+    write(" resumes the same line\n")
+    if !type_keys(second, "BLUE\rcat world\r") { return }
+    show_tasks()
+    write("Try nest ")
+    number(first)
+    write(" or nest ")
+    number(second)
+    write(", then cat world.\nCtrl+Z detaches. halt shuts down the current OS.\n")
+}
+
+priv fn nest(live: bool, text: [u8]) -> bool needs { Syscall } {
+    let target = 0u64
+    if text.len() != 0 {
+        let .Some(value) = decimal(text) else { write("Usage: nest [PID]\n"); return true }
+        if value == 0 { write("Usage: nest [PID]\n"); return true }
+        target = value
+    }
+    let pid = Syscall.call(kernel.abi.SPAWN, kernel.abi.BOARD, target)
+    if board_error(pid) { return true }
+    write("Board PID ")
+    number(pid)
+    write(" | Ctrl+Z to detach, halt to power off this board.\n")
+    let key = kernel.abi.ATTACH
+    while true {
+        let event = Syscall.call(kernel.abi.CONNECT, pid, key)
+        if event > 1 {
+            if event == pid << 32 { write("Board powered off.\n") }
+            else { write("Board stopped unexpectedly.\n") }
+            return true
+        }
+        key = read_key(live, event)
+        if key == 26 {
+            write("\nDetached. Resume with nest ")
+            number(pid)
+            write(".\n")
+            return true
+        }
+        if key == 4 { write("^D\n"); return false }
+    }
+    true
+}

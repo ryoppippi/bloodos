@@ -6,6 +6,7 @@ blood> x\b \bhelp
 Up / Down    recall a command
 ps           list tasks
 app          run the loaded ELF
+twins        fork a running OS
 nest [PID]   boot or resume a board
 fork PID     copy a suspended board
 upper lower  change ASCII case
