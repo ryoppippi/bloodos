@@ -140,7 +140,12 @@
             program = "${openWeb}";
             meta.description = "Open the offline BloodOS console in the default browser";
           };
-          devShells.default = pkgs.mkShellNoCC { packages = developmentTools; };
+          devShells.default = pkgs.mkShellNoCC {
+            packages = developmentTools;
+            shellHook = ''
+              export PATH="${llvm.clang-unwrapped}/bin:$PATH"
+            '';
+          };
           checks.machine =
             pkgs.runCommand "bloodos-machine-tests" { nativeBuildInputs = developmentTools; }
               ''
@@ -169,6 +174,7 @@
             blood lint
             blood test --engine vm
             blood test --engine native
+            sh ${./test/contracts.sh}
             mkdir -p build
             cp ${./qemu.sh} qemu.sh
             cp ${image}/kernel.elf build/
