@@ -1,4 +1,4 @@
-export function createMachine(wasm, elf, tx) {
+export function createMachine(wasm, elf, tx, record) {
   const header = new DataView(elf.buffer, elf.byteOffset, elf.byteLength)
   const u16 = i => header.getUint16(i, true)
   const u32 = i => header.getUint32(i, true)
@@ -42,6 +42,12 @@ export function createMachine(wasm, elf, tx) {
   for (const s of segments) {
     ram.set(elf.subarray(s.offset, s.offset + s.bytes), s.address - base)
     ram.fill(0, s.address - base + s.bytes, s.end - base)
+  }
+  if (record !== undefined) {
+    if (!(record instanceof Uint8Array) || record.length > 16384 + 131072) {
+      throw new Error('Invalid boot record')
+    }
+    ram.set(record, 0x41000000 - base)
   }
   cpu.boot(entry)
   return cpu
