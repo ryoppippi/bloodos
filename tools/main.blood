@@ -70,8 +70,7 @@ priv fn dispatch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Stdio, std.
         }
         "check" => run(["nix", "flake", "check"])?
         "release" => run(["nix", "build", ".#release"])?
-        "test-browser" => run(["nix", "run", ".#test-browser"])?
-        "test-lab" => run(["nix", "run", ".#test-lab"])?
+        "test-browser" | "test-lab" | "test-webkit" | "test-firefox" => run(["nix", "run", ".#${args[0]}"])?
         _ => return launch(args)?
     }
     0
