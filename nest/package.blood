@@ -1,0 +1,5 @@
+Package {
+    name: "machine"
+    src: "src"
+    ffi: Ffi { symbols: ["load_kernel", "board_main", "board_read", "board_write"] }
+}

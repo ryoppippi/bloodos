@@ -45,6 +45,12 @@ timer_stop:
     isb
     ret
 
+.weak embedded_board
+.global board_entry
+board_entry:
+    ldr x0, =embedded_board
+    ret
+
 .global zero_page, table_entry, writable_start, enable_mmu, activate_root
 .global read_block, copy_block
 read_block:

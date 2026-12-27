@@ -34,7 +34,7 @@ priv fn prepare(action: Action) needs { std.sys.Fs, std.sys.Env, std.sys.Process
     let force = action is .Build
     let page = force || action is .Page
     if force || stale("build/kernel.elf", ["guest/src", "guest/package.blood", "guest/package.lock", "boot.S",
-        "runtime.S", "user.S", "kernel.ld", "user.ld", "tools/build.blood"])? {
+        "runtime.S", "user.S", "kernel.ld", "user.ld", "machine/src", "nest", "tools/build.blood", "tools/sdk.blood"])? {
         image()?
     }
     for name in ["machine", "frontend"] {

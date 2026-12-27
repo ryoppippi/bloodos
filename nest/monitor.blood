@@ -1,0 +1,62 @@
+namespace machine
+
+priv extern service Console {
+    fn read(poll: u64) -> u64 = "board_read"
+    fn write(byte: u64) = "board_write"
+}
+
+@c_fn("board_main", signal_safe: true)
+pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
+    let entry = load_elf(mut ram, image, "", 0x1000000)
+    if entry < BASE.to_u32() { return 1 }
+    let b = Board {}
+    reset(mut b, entry)
+    let line: [u8; 128] = [0; 128]
+    let length = 0u64
+    let prefix = true
+    while true {
+        let remaining = 4096u32
+        let status = run_until_output(mut b, mut ram, mut remaining)
+        if b.devices.output != 0 {
+            let byte = (b.devices.output & 255).to_u64()
+            b.devices.output = 0
+            if prefix {
+                Console.write('|')
+                Console.write(' ')
+            }
+            Console.write(byte)
+            prefix = byte == 10
+            if prefix { length = 0 }
+            else if byte == 8 {
+                if length > 0 { length -= 1 }
+            } else if length < line.len() {
+                line[length] = byte.to_u8()
+                length += 1
+            }
+            continue
+        }
+        if status == 2 {
+            // The outer shell owns any lookahead left when the board powers off.
+            if b.devices.len != 0 { return 256 + pop(mut b.devices).to_u64() }
+            return 0
+        }
+        if status > 2 { return 1 }
+        if b.devices.len == 0 {
+            let byte = Console.read(if status == 1 { 0u64 } else { 1u64 })
+            if byte < 256 { let _ = receive(mut b.devices, byte.to_u8()) }
+            else if byte == 257 && !prefix {
+                Console.write('|')
+                Console.write(' ')
+                for c in line[..length] { Console.write(c.to_u64()) }
+            }
+        }
+    }
+    1
+}
+
+// Blood 0.0.24 emits IR only for functions reachable from a parameterless root.
+// The freestanding link keeps board_main and discards this hosted entry.
+pub fn ir_root() needs { Console } {
+    let ram: [u8; 1] = [0]
+    let _ = monitor(mut ram, "")
+}

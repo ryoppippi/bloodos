@@ -34,6 +34,8 @@ let
     ../runtime.S
     ../kernel.ld
     ../user.ld
+    ../nest
+    ../machine/src
   ];
   hostSource = source [
     ../tools

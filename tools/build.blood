@@ -80,8 +80,26 @@ priv fn compile(target: Project, artefact: Image) needs { std.sys.Fs, std.sys.Pr
     tool(target, link)?
 }
 
+priv fn embed_board(link: Project, root: str, build: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let project = "$build/board"
+    std.sys.Fs.make_dir_all("$project/src")?
+    let _ = std.sys.Fs.copy_file("nest/package.blood", "$project/package.blood")?
+    let _ = std.sys.Fs.copy_file("nest/monitor.blood", "$project/src/monitor.blood")?
+    for name in ["core", "state", "integer", "memory", "system", "loader"] {
+        let _ = std.sys.Fs.copy_file("machine/src/$name.blood", "$project/src/$name.blood")?
+    }
+    compile(.{ dir: project }, .{ build: build.clone(), name: "board", entry: "machine.ir_root" })?
+    std.sys.write_text("$build/abi.h", abi_header(std.sys.Fs.read_text("guest/src/abi.blood")?)?)?
+    tool(link, ["clang", "--target=aarch64-none-elf", "-I.", "-c", "$root/nest/entry.S", "-o", "build/start.o"])?
+    tool(link, ["ld.lld", "--gc-sections", "-z", "max-page-size=4096", "-T", "$root/nest/board.ld",
+        "build/start.o", "build/board.o", "build/runtime.o", "-o", "build/board.elf"])?
+    tool(link, ["llvm-objcopy", "-O", "binary", "build/board.elf", "build/board.bin"])?
+    tool(link, ["clang", "--target=aarch64-none-elf", "-c", "$root/nest/payload.S", "-o", "build/payload.o"])?
+}
+
 priv fn build_kernel(guest: str, output: str, user: bool)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, Problem } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed, Problem } {
     let temp = std.test.TempDir.with_prefix("bloodos-image")?
     defer std.test.TempDir.close(move temp)?
     let work = temp.path()
@@ -99,12 +117,18 @@ priv fn build_kernel(guest: str, output: str, user: bool)
     compile(src, .{ build: build.clone(), name: "kernel", entry: "kernel.start" })?
     tool(link, ["clang", "--target=aarch64-none-elf", "-c", "$root/boot.S", "-o", "build/boot.o"])?
     tool(link, ["ld.lld", "--gc-sections", "-z", "max-page-size=4096", "-T", "$root/kernel.ld",
-        "build/boot.o", "build/kernel.o", "build/runtime.o", "-o", "build/kernel.elf"])?
+        "build/boot.o", "build/kernel.o", "build/runtime.o", "-o", "build/core.elf"])?
+    if user {
+        embed_board(link, root, build)?
+        tool(link, ["ld.lld", "--gc-sections", "-z", "max-page-size=4096", "-T", "$root/kernel.ld",
+            "build/boot.o", "build/kernel.o", "build/runtime.o", "build/payload.o", "-o", "build/kernel.elf"])?
+    }
     if user { std.sys.Fs.write_atomic("build/user.elf", std.sys.Fs.read("$build/user.elf")?)? }
-    std.sys.Fs.write_atomic(output, std.sys.Fs.read("$build/kernel.elf")?)?
+    let file = if user { "kernel" } else { "core" }
+    std.sys.Fs.write_atomic(output, std.sys.Fs.read("$build/$file.elf")?)?
 }
 
-priv fn image() needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, Problem } {
+priv fn image() needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError, std.Malformed, Problem } {
     std.sys.Fs.make_dir_all("build")?
     build_kernel("guest", "build/kernel.elf", true)?
 }
