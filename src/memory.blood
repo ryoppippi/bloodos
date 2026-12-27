@@ -69,13 +69,17 @@ priv fn map_user(space: Space) needs { Mmu } {
     Mmu.entry(space.pages[1], 1, USER_IMAGE | NORMAL | USER | READ_ONLY | PXN | BLOCK)
 }
 
+priv fn program_entry(page: u64, flags: u64) -> u64 {
+    let value = page | NORMAL | USER | PXN | 3
+    if flags != 5 { value |= UXN }
+    if flags != 6 { value |= READ_ONLY }
+    value
+}
+
 priv fn map_program(space: Space, image: Program) needs { Mmu } {
     map_stack(space)
     let frame = SPACE_PAGES
     for part in image.parts[..image.count] {
-        let flags = NORMAL | USER | PXN | 3
-        if part.flags != 5 { flags |= UXN }
-        if part.flags != 6 { flags |= READ_ONLY }
         for i in 0..part.pages {
             let page = space.pages[frame]
             let offset = i * PAGE
@@ -83,7 +87,7 @@ priv fn map_program(space: Space, image: Program) needs { Mmu } {
                 let bytes = part.bytes - offset
                 Mmu.copy(page, BOOT_ELF + part.offset + offset, if bytes < PAGE { bytes } else { PAGE })
             }
-            Mmu.entry(space.pages[2], ((part.address + offset) >> 12) & 511, page | flags)
+            Mmu.entry(space.pages[2], ((part.address + offset) >> 12) & 511, program_entry(page, part.flags))
             frame += 1
         }
     }

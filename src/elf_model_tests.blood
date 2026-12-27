@@ -1,0 +1,107 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct ElfCase {
+    first: u64 = 5
+    second: u64 = 6
+    entry: u64 = 0
+    bytes: u64 = 16
+    length: u64 = 1024
+    start: u64 = 4096
+    offset: u64 = 4096
+    size: u64 = 8208
+}
+
+@derive(Copy, Eq, Hash)
+priv enum ElfState { Ready, Load(ElfCase) }
+
+@derive(Copy)
+priv struct Loader { executable_data: bool = false }
+
+priv fn admissible(c: ElfCase) -> bool {
+    let in_first = c.first == 5 && c.entry + 4 <= c.bytes
+    let in_second = c.second == 5 && c.entry >= c.start && c.entry + 4 <= c.start + 16
+    c.first >= 4 && c.first <= 6 && c.second >= 4 && c.second <= 6 &&
+        c.entry % 4 == 0 && (in_first || in_second) &&
+        c.start % 4096 == 0 && c.length <= c.start && c.start + 5120 <= 65536 &&
+        c.offset % 4096 == 0 && c.size >= 8208 && c.size <= 131072
+}
+
+impl verify.Model<ElfState, ElfCase> for Loader {
+    fn init(_m: Self, mut out: Vec<ElfState>) {
+        out.push(.Ready)
+    }
+
+    fn actions(_m: Self, s: ElfState, mut out: Vec<ElfCase>) {
+        if !(s is .Ready) { return }
+        for first in 0..8u64 {
+            for second in 0..8u64 {
+                for entry in [0u64, 4096] { out.push(ElfCase { first, second, entry }) }
+            }
+        }
+        for backed in 0..5u64 { out.push(ElfCase { entry: 12, bytes: 12 + backed }) }
+        for entry in [1u64, 16, 20] { out.push(ElfCase { entry }) }
+        for length in [4095u64, 4096, 4097] {
+            for start in [0u64, 4096, 4097, 8192, 57344, 61440, 65536] {
+                out.push(ElfCase { length, start })
+            }
+        }
+        for size in [8207u64, 131072, 131073] { out.push(ElfCase { size }) }
+        out.push(ElfCase { offset: 4097 })
+    }
+
+    fn step(_m: Self, _s: ElfState, c: ElfCase) -> Option<ElfState> {
+        .Some(.Load(c))
+    }
+
+    fn check(m: Self, s: ElfState, mut broken: Vec<verify.FailureId>) {
+        let .Load(c) = s else { return }
+        let image = fixture()
+        field(mut image, 24, APP_BASE + c.entry, 8)
+        field(mut image, 68, c.first, 4)
+        field(mut image, 72, c.offset, 8)
+        field(mut image, 96, c.bytes, 8)
+        field(mut image, 104, c.length, 8)
+        field(mut image, 124, c.second, 4)
+        field(mut image, 136, APP_BASE + c.start, 8)
+        field(mut image, 144, APP_BASE + c.start, 8)
+
+        let .Some(p) = decode_program(image, c.size) else {
+            if admissible(c) { broken.push(verify.FailureId.invariant("decode", .Custom("valid ELF rejected"))) }
+            return
+        }
+        let pages = if c.length > 4096 { 2u64 } else { 1u64 }
+        let a = p.parts[0]
+        let b = p.parts[1]
+        if !admissible(c) || p.entry != APP_BASE + c.entry || p.count != 2 || p.pages != pages + 2 ||
+            a.address != APP_BASE || a.offset != c.offset || a.bytes != c.bytes || a.pages != pages || a.flags != c.first ||
+            b.address != APP_BASE + c.start || b.offset != 8192 || b.bytes != 16 || b.pages != 2 || b.flags != c.second {
+            broken.push(verify.FailureId.invariant("decode", .Custom("unexpected load plan")))
+            return
+        }
+        for part in p.parts[..p.count] {
+            let entry = program_entry(POOL, part.flags)
+            if m.executable_data && part.flags == 6 { entry &= ~UXN }
+            let writable = (part.flags & 2) != 0
+            let executable = (part.flags & 1) != 0
+            if ((entry & READ_ONLY) == 0) != writable || ((entry & UXN) == 0) != executable ||
+                (entry & (USER | PXN)) != (USER | PXN) {
+                broken.push(verify.FailureId.invariant("mapping", .Custom("incorrect page permissions")))
+            }
+        }
+    }
+}
+
+@tag("verify")
+test "ELF loads agree with file-backed entry, layout and page permissions" {
+    let spec = verify.spec<Loader, ElfState, ElfCase>(Loader {})
+    let result = spec.try_explore(.{})
+    result.verdict.assert_proved()
+    assert result.space.is_exhausted()
+    assert result.space.states_len() == 162
+    assert result.space.generated_edges() == 161
+
+    let mutant = verify.spec<Loader, ElfState, ElfCase>(Loader { executable_data: true })
+    let bad = mutant.try_explore(.{})
+    verify.breaks("executable writable data", bad.verdict, .{ op: .Some("mapping") }).assert_caught()
+}
