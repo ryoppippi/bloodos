@@ -215,9 +215,9 @@
                 chmod -R u+w bloodos
                 cp ${samples}/{hello,upper}.elf bloodos/build/
                 cp -R ${sdk}/examples bloodos/
-                cp ${./web/THIRD_PARTY_NOTICES.txt} bloodos/THIRD_PARTY_NOTICES.txt
+                cp ${./web/THIRD_PARTY_NOTICES.txt} bloodos/web/THIRD_PARTY_NOTICES.txt
                 cp ${rust}/share/doc/rust/COPYRIGHT-library.html bloodos/
-                cp ${./docs/quickstart.md} bloodos/README.md
+                cp ${./QUICKSTART.md} bloodos/README.md
                 cp bloodos/build/bloodos.html "$out/"
                 (cd bloodos && find . -type f -print0 | sort -z | xargs -0 sha256sum) > manifest
                 mv manifest bloodos/SHA256SUMS
