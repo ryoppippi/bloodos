@@ -19,6 +19,10 @@ function drive(cpu) {
   assert.fail('Guest did not stop or wait for input')
 }
 
+test('the zero-filled guest RAM stays out of the download', () => {
+  assert.ok(wasm.byteLength < 1024 * 1024, `Unexpectedly large machine (${wasm.byteLength} bytes)`)
+})
+
 test('the only host capability is UART output', () => {
   assert.deepEqual(WebAssembly.Module.imports(module), [{ module: 'env', name: 'tx', kind: 'function' }])
   const { exports: cpu } = new WebAssembly.Instance(module, { env: { tx: assert.fail } })

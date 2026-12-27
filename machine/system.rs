@@ -1,4 +1,5 @@
 use super::{sign, Fault, Machine, Result, DAIF, NZCV};
+use std::num::NonZeroU32;
 
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
@@ -20,7 +21,7 @@ pub(super) struct Devices {
     interface: bool,
     pmr: u8,
     priority: u8,
-    active: u32,
+    active: Option<NonZeroU32>,
     uart_mask: u32,
     uart_target: bool,
     uart_enabled: bool,
@@ -40,7 +41,8 @@ impl Devices {
         interface: false,
         pmr: 0,
         priority: 0,
-        active: 1023,
+        // One non-zero static field would embed all 32 MiB of RAM in the Wasm data segment.
+        active: None,
         uart_mask: 0,
         uart_target: false,
         uart_enabled: false,
@@ -69,7 +71,7 @@ impl Devices {
         self.ctl & 1 != 0 && self.clock >= self.compare
     }
     fn accepting(&self) -> bool {
-        self.distributor && self.interface && self.active == 1023
+        self.distributor && self.interface && self.active.is_none()
     }
     fn armed(&self) -> bool {
         self.accepting() && self.ctl == 1 && self.enabled && self.priority < self.pmr
@@ -135,7 +137,9 @@ impl Devices {
                 }
                 0x0801_0000 => self.interface = v & 1 != 0,
                 0x0801_0004 => self.pmr = v as u8,
-                0x0801_0010 if v & 1023 == self.active => self.active = 1023,
+                0x0801_0010 if self.active.is_some_and(|id| id.get() == v & 1023) => {
+                    self.active = None
+                }
                 _ => return None,
             }
             return Some(0);
@@ -162,7 +166,7 @@ impl Devices {
             0x0801_000c => {
                 let id = self.pending();
                 if id != 1023 {
-                    self.active = id;
+                    self.active = NonZeroU32::new(id);
                 }
                 id
             }
