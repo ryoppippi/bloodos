@@ -1,0 +1,1105 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f0b0a">
+<title>BloodOS · serial console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1.5 0 14 14' shape-rendering='crispEdges'%3E%3Cpath fill='%23e62b3c' d='M5 0h1v1h-1zM4 1h3v2h-3zM3 3h5v1h-5zM2 4h7v1h-7zM2 5h7v1h-7zM1 6h9v2h-9zM0 8h11v2h-11zM0 10h11v1h-11zM1 11h9v1h-9zM2 12h7v1h-7zM4 13h3v1h-3z'/%3E%3Cpath fill='%23ffc9c4' d='M3 5h1v1h-1zM2 6h1v3h-1zM2 9h2v1h-2z'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0f0b0a;
+  --panel: #151010;
+  --screen: #0a0707;
+  --line: #2e2220;
+  --line-strong: #4a3431;
+  --text: #eee5e0;
+  --muted: #a8968f;
+  --red: #e62b3c;
+  --red-bright: #ff6570;
+  --red-deep: #85101d;
+  --green: #8fc58a;
+  --amber: #e8ad54;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, "Roboto Mono", "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --app-height: 100vh;
+}
+@supports (height: 100dvh) { :root { --app-height: 100dvh; } }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: radial-gradient(70rem 32rem at 8% -12%, rgba(230, 43, 60, .13), transparent 62%), var(--bg);
+  color: var(--text);
+  font: 13px/1.45 var(--mono);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas: "head head" "term cpu" "term keys";
+  gap: 12px;
+  height: var(--app-height);
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+header { grid-area: head; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; min-width: 0; }
+.drop { shape-rendering: crispEdges; flex: none; }
+.brand .drop { width: 22px; height: 28px; }
+h1 { margin: 0; font-size: 19px; line-height: 1; letter-spacing: -.02em; font-weight: 700; }
+h1 span { color: var(--red-bright); }
+.tagline { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 12px; border-left: 1px solid var(--line-strong); }
+
+.state { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 34px; border: 1px solid var(--line); background: var(--panel); border-radius: 3px; white-space: nowrap; }
+.state i { width: 8px; height: 8px; background: var(--muted); }
+.state[data-state="running"] i { background: var(--green); animation: pulse 1s steps(2, jump-none) infinite; }
+.state[data-state="idle"] i { background: var(--green); }
+.state[data-state="paused"] i { background: var(--amber); }
+.state[data-state="booting"] i { background: var(--red-bright); animation: pulse .7s steps(2, jump-none) infinite; }
+.state[data-state="fault"] { border-color: var(--red); }
+.state[data-state="fault"] i { background: var(--red-bright); }
+@keyframes pulse { 50% { opacity: .35; } }
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  min-height: 34px;
+  padding: 0 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  touch-action: manipulation;
+}
+button:hover:not(:disabled) { border-color: var(--red); background: #1f1413; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, .scroll:focus-visible { outline: 2px solid var(--red-bright); outline-offset: 2px; }
+button svg { width: 12px; height: 12px; fill: currentColor; shape-rendering: crispEdges; }
+button[data-active="true"] { border-color: var(--amber); color: var(--amber); }
+button.primary { background: var(--red-deep); border-color: var(--red); }
+button.primary:hover:not(:disabled) { background: #a51524; }
+
+.term {
+  grid-area: term;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--screen);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  transition: border-color .15s, box-shadow .15s;
+}
+.term:focus-within { border-color: #7a2a30; box-shadow: 0 0 0 1px rgba(230, 43, 60, .18), 0 12px 60px -24px rgba(230, 43, 60, .45); }
+.bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.bar h2 { margin-right: auto; white-space: nowrap; }
+.bar button { min-height: 28px; padding: 0 9px; border-color: transparent; background: none; color: var(--muted); font-size: 12px; }
+.bar button:hover:not(:disabled) { color: var(--text); }
+.bar .latest { color: var(--red-bright); }
+.touch-only { display: none !important; }
+
+.viewport { position: relative; flex: 1; min-height: 0; }
+.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 14px 16px; cursor: text; scrollbar-color: var(--line-strong) transparent; }
+.scroll:focus-visible { outline-offset: -3px; }
+#log { font-size: 14px; line-height: 1.55; font-variant-ligatures: none; tab-size: 8; }
+.line { white-space: pre-wrap; word-break: break-all; min-height: 1.55em; }
+.prompt { color: var(--red-bright); font-weight: 700; }
+.cursor { box-shadow: inset 0 0 0 1px var(--red); }
+.term:focus-within .cursor { background: var(--red); color: #fff; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { background: transparent; color: inherit; } }
+.line.host { display: flex; align-items: center; gap: 10px; margin: 8px 0; color: var(--muted); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; user-select: none; }
+.line.host::before, .line.host::after { content: ""; flex: 1; border-top: 1px dashed var(--line-strong); }
+
+.splash { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--muted); pointer-events: none; }
+.splash .drop { width: 55px; height: 70px; animation: beat 1.4s ease-in-out infinite; }
+@keyframes beat { 50% { opacity: .55; transform: translateY(3px); } }
+
+.notice { position: absolute; left: 12px; right: 12px; bottom: 10px; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 7px 12px; background: #2a1917; border: 1px solid var(--line-strong); border-radius: 3px; font-size: 12px; pointer-events: none; }
+.notice:empty { display: none; }
+
+.banner { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; border-top: 1px solid var(--line-strong); background: #1d1211; }
+.banner p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.banner strong { display: block; }
+.banner span { color: var(--muted); font-size: 12px; }
+.banner[data-kind="paused"] strong { color: var(--amber); }
+.banner[data-kind="fault"] { border-top-color: var(--red); }
+.banner[data-kind="fault"] strong { color: var(--red-bright); }
+
+.hint { display: flex; justify-content: space-between; gap: 12px; padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; }
+.hint kbd { font: inherit; color: var(--text); }
+.hint .focus-on { color: var(--red-bright); }
+.hint .focus-on, .term:focus-within .hint .focus-off { display: none; }
+.term:focus-within .hint .focus-on { display: inline; }
+
+#kbd { position: absolute; left: 14px; bottom: 4px; width: 2px; height: 20px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; font-size: 16px; white-space: pre; pointer-events: none; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+.cpu { grid-area: cpu; min-width: 0; }
+.cpu h2, .keys h2 { margin-bottom: 12px; }
+.levels { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+.level { border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px; color: var(--muted); }
+.level b { display: block; font-size: 16px; }
+.level small { font-size: 11px; }
+.level.on { border-color: var(--red); background: rgba(230, 43, 60, .14); color: var(--text); }
+dl { margin: 0; }
+.readout { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.readout:last-child { border-bottom: 0; }
+dt { color: var(--muted); font-size: 12px; white-space: nowrap; }
+dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace { padding: 8px 0 4px; border-bottom: 1px solid var(--line); }
+.trace svg { display: block; width: 100%; height: 34px; fill: var(--red); shape-rendering: crispEdges; }
+.trace small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; text-align: right; }
+
+.keys { grid-area: keys; min-height: 0; overflow-y: auto; }
+.chips { display: grid; gap: 4px; }
+.chips button { justify-content: space-between; min-height: 32px; background: transparent; border-color: var(--line); }
+.chips button b { font-weight: 600; }
+.chips button b::before { content: "› "; color: var(--red-bright); }
+.chips button small { color: var(--muted); font-size: 11px; }
+.more { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
+
+.sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: pre-wrap; }
+
+@media (pointer: coarse) {
+  .touch-only { display: inline-flex !important; }
+  button { min-height: 44px; }
+  .bar button { min-height: 40px; }
+  .chips button { min-height: 44px; }
+  .hint { display: none; }
+}
+
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "head" "cpu" "term" "keys";
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  header { gap: 6px; }
+  .brand { gap: 8px; }
+  .tagline, .hint { display: none; }
+  h1 { font-size: 16px; }
+  .card { padding: 0; }
+  .cpu { padding: 6px 10px; }
+  .cpu h2, .keys h2, .levels small, .trace, .cpu .uart, .more { display: none; }
+  .cpu-body { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+  .levels { display: flex; margin: 0; }
+  .level { padding: 2px 6px; }
+  .level b { font-size: 11px; }
+  dl { display: flex; justify-content: space-between; gap: 8px; }
+  .readout { display: block; padding: 0; border: 0; min-width: 0; }
+  dt { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; line-height: 1.2; }
+  dd { font-size: 11px; text-align: left; }
+  .ticks { display: none; }
+  .keys { background: none; border: 0; overflow: visible; }
+  .chips { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .chips button { justify-content: center; padding: 0; background: var(--panel); }
+  .chips button b::before, .chips button small { display: none; }
+  #log { font-size: 12.5px; }
+  .scroll { padding: 10px; }
+  .bar { padding-left: 10px; }
+  .bar h2 { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+}
+
+@media (max-width: 480px) {
+  header button { width: 44px; padding: 0; }
+  header button .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .state { padding: 0 8px; gap: 6px; font-size: 12px; }
+  .bar h2 { font-size: 0; }
+  .bar h2::after { content: "Console"; font-size: 11px; }
+}
+@media (max-width: 370px) {
+  .brand h1 { font-size: 14px; }
+  .opcode { display: none; }
+}
+
+.app.short .cpu { display: none; }
+.app.short { grid-template-rows: auto minmax(0, 1fr) auto; }
+@media (max-width: 760px) { .app.short { grid-template-areas: "head" "term" "keys"; } }
+@media (min-width: 761px) { .app.short { grid-template-areas: "head head" "term keys" "term keys"; grid-template-rows: auto minmax(0, 1fr) 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media (forced-colors: active) {
+  .state i, .cursor { forced-color-adjust: none; }
+  .level.on { border: 3px double; }
+}
+</style>
+</head>
+<body>
+<svg hidden xmlns="http://www.w3.org/2000/svg">
+  <symbol id="drop" viewBox="0 0 11 14">
+    <path fill="#e62b3c" d="M5 0h1v1h-1zM4 1h3v1h-3zM4 2h3v1h-3zM3 3h5v1h-5zM2 4h7v1h-7zM2 5h1v1h-1zM4 5h5v1h-5zM1 6h1v1h-1zM3 6h7v1h-7zM1 7h1v1h-1zM3 7h6v1h-6zM0 8h2v1h-2zM3 8h6v1h-6zM0 9h2v1h-2zM4 9h5v1h-5zM0 10h8v1h-8zM1 11h6v1h-6zM2 12h1v1h-1z"/>
+    <path fill="#ffc9c4" d="M3 5h1v1h-1zM2 6h1v1h-1zM2 7h1v1h-1zM2 8h1v1h-1zM2 9h2v1h-2z"/>
+    <path fill="#96121f" d="M9 7h1v1h-1zM9 8h2v1h-2zM9 9h2v1h-2zM8 10h3v1h-3zM7 11h3v1h-3zM3 12h6v1h-6zM4 13h3v1h-3z"/>
+  </symbol>
+</svg>
+
+<div class="app" id="app">
+  <header>
+    <div class="brand">
+      <svg class="drop" aria-hidden="true"><use href="#drop"/></svg>
+      <h1>Blood<span>OS</span></h1>
+      <span class="tagline">a tiny ARM64 operating system</span>
+    </div>
+    <div class="state" id="state" data-state="booting" role="status"><i aria-hidden="true"></i><span id="state-text">Booting</span></div>
+    <button type="button" id="pause">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path id="pause-icon" d="M2 1h3v10H2zM7 1h3v10H7z"/></svg>
+      <span class="label" id="pause-label">Pause</span>
+    </button>
+    <button type="button" id="reboot">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1h6v2H3zM1 3h2v6H1zM3 9h6v2H3zM9 6h2v3H9zM7 3h5v1H7zM8 4h3v1H8zM9 5h1v1H9z"/></svg>
+      <span class="label">Reboot</span>
+    </button>
+  </header>
+
+  <main class="term" id="term" aria-labelledby="term-title">
+    <div class="bar">
+      <h2 id="term-title">Serial console · UART</h2>
+      <button type="button" class="latest" id="latest" hidden>Latest ↓</button>
+      <button type="button" class="touch-only" id="keyboard">Keyboard</button>
+      <button type="button" id="save" aria-label="Save log as a text file">Save log</button>
+      <button type="button" id="clear" aria-label="Clear scrollback">Clear</button>
+    </div>
+    <div class="viewport">
+      <div class="scroll" id="scroll" tabindex="0" role="region" aria-label="Terminal output">
+        <div id="log"></div>
+      </div>
+      <div class="splash" id="splash">
+        <svg class="drop" aria-hidden="true"><use href="#drop"/></svg>
+        <span>Waiting for the kernel…</span>
+      </div>
+      <div class="notice" id="notice" role="status"></div>
+      <textarea id="kbd" rows="1" wrap="off" aria-label="Terminal input. Keys are sent to BloodOS as you type." aria-describedby="hint" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send"></textarea>
+    </div>
+    <div class="banner" id="banner" hidden>
+      <p><strong id="banner-title" role="status"></strong><span id="banner-detail"></span></p>
+      <button type="button" class="primary" id="banner-action"></button>
+    </div>
+    <div class="hint" id="hint">
+      <span><span class="focus-off">Click the terminal to type</span><span class="focus-on">Keyboard connected</span></span>
+      <span><kbd>Enter</kbd> run · <kbd>Ctrl C</kbd> cancel · <kbd>Ctrl L</kbd> clear</span>
+    </div>
+  </main>
+
+  <aside class="cpu card" aria-labelledby="cpu-title">
+    <h2 id="cpu-title">Processor</h2>
+    <div class="cpu-body">
+      <div class="levels" id="levels" role="group" aria-label="Exception level">
+        <div class="level" id="el0"><b>EL0</b><small>user</small></div>
+        <div class="level" id="el1"><b>EL1</b><small>kernel</small></div>
+      </div>
+      <dl>
+        <div class="readout"><dt>PC</dt><dd id="pc">—</dd></div>
+        <div class="readout opcode"><dt>Last opcode</dt><dd id="opcode">—</dd></div>
+        <div class="readout ticks"><dt>Timer ticks</dt><dd id="ticks">—</dd></div>
+        <div class="readout" title="Measured from complete 50,000-instruction slices"><dt>Speed</dt><dd id="speed">—</dd></div>
+        <div class="trace" aria-hidden="true"><svg id="trace" viewBox="0 0 160 32" preserveAspectRatio="none"></svg><small id="cap"></small></div>
+        <div class="readout uart"><dt>UART in</dt><dd id="rx">—</dd></div>
+        <div class="readout uart"><dt>UART out</dt><dd id="tx">—</dd></div>
+      </dl>
+    </div>
+  </aside>
+
+  <nav class="keys card" aria-labelledby="keys-title">
+    <h2 id="keys-title">Run a command</h2>
+    <div class="chips">
+      <button type="button" data-command="help"><b>help</b><small>commands</small></button>
+      <button type="button" data-command="ps"><b>ps</b><small>processes</small></button>
+      <button type="button" data-command="mem"><b>mem</b><small>memory</small></button>
+      <button type="button" data-command="ipc"><b>ipc</b><small>messaging</small></button>
+      <button type="button" data-command="uptime"><b>uptime</b><small>since boot</small></button>
+    </div>
+    <p class="more">Type <b>echo</b>, <b>run</b>, <b>kill</b> or <b>halt</b> in the terminal.</p>
+  </nav>
+</div>
+
+<div class="sr" id="announce" aria-live="polite"></div>
+<noscript><p style="position:fixed;inset:0;margin:0;padding:2rem;background:#0f0b0a">BloodOS needs JavaScript to run its virtual machine.</p></noscript>
+
+<script type="text/plain" id="worker-source">
+/*__BLOODOS_VM__*/
+
+;(function () {
+  var BUDGET = 50000;
+  var BUSY_MS = 4;
+  var SLICE_MS = 8;
+  var POST_MS = 100;
+  var SAMPLE_MS = 250;
+  var BUSY_HOLD_MS = 250;
+
+  var machine = null;
+  var paused = false;
+  var stopped = false;
+  var queue = [];
+  var output = [];
+  var timer = 0;
+  var cap = 0;
+  var queueLimit = 0;
+  var credit = 0;
+  var last = 0;
+  var lastBusy = -Infinity;
+  var lastPost = 0;
+  var lastState = '';
+  var sampleAt = 0;
+  var sampleCount = 0;
+  var executed = 0;
+  var speed = 0;
+  var received = 0;
+  var sent = 0;
+
+  function transmit(byte) {
+    output.push(byte & 255);
+  }
+
+  function flush() {
+    if (!output.length) return;
+    var bytes = Uint8Array.from(output);
+    output = [];
+    sent += bytes.length;
+    postMessage({ type: 'tx', bytes: bytes }, [bytes.buffer]);
+  }
+
+  function report(force, finalState, message) {
+    var now = performance.now();
+    var state = finalState || (paused ? 'paused' : queue.length || now - lastBusy < BUSY_HOLD_MS ? 'running' : 'idle');
+    if (!force && state === lastState && now - lastPost < POST_MS) return;
+    lastPost = now;
+    lastState = state;
+    var status = { type: 'status', state: state, message: message, queued: queue.length, rx: received, tx: sent, sample: false };
+    try {
+      status.opcode = machine.instruction();
+      status.ticks = machine.ticks();
+      status.pc = machine.pc();
+      status.el = machine.el();
+      if (stopped || paused) {
+        speed = 0;
+      } else if (now - sampleAt >= SAMPLE_MS) {
+        speed = (executed - sampleCount) * 1000 / (now - sampleAt);
+        sampleAt = now;
+        sampleCount = executed;
+        status.sample = true;
+      }
+      status.speed = speed;
+    } catch (error) {
+      if (!stopped) {
+        fail(error);
+        return;
+      }
+    }
+    postMessage(status);
+  }
+
+  function stop(state, message) {
+    stopped = true;
+    clearTimeout(timer);
+    flush();
+    queue = [];
+    report(true, state, message);
+  }
+
+  function fail(error) {
+    stop('fault', String((error && error.message) || error));
+  }
+
+  function feed() {
+    var taken = 0;
+    while (taken < queue.length && machine.rx(queue[taken]) === 1) taken++;
+    if (taken) {
+      queue.splice(0, taken);
+      received += taken;
+    }
+  }
+
+  function schedule(delay) {
+    clearTimeout(timer);
+    timer = setTimeout(run, delay);
+  }
+
+  function run() {
+    if (stopped || paused) return;
+    var start = performance.now();
+    // The ceiling stops a throttled background tab from catching up in one burst.
+    credit = Math.min(Math.max(BUDGET * 4, cap / 50), credit + (start - last) * cap / 1000);
+    last = start;
+    var status = 0;
+    try {
+      while (credit >= BUDGET) {
+        feed();
+        status = machine.step(BUDGET);
+        if (status === 1 && !queue.length) {
+          credit = 0;
+          break;
+        }
+        if (status === 2) {
+          stop('halted');
+          return;
+        }
+        if (status !== 0 && status !== 1) {
+          stop('fault', 'The processor stopped with status ' + status + '.');
+          return;
+        }
+        credit -= BUDGET;
+        var now = performance.now();
+        // Only a full slice has a known length: the contract has no retired-instruction counter.
+        if (status === 0) {
+          executed += BUDGET;
+          lastBusy = now;
+        }
+        if (now - start >= SLICE_MS) break;
+      }
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    flush();
+    if (status === 1 && !queue.length) {
+      // The CPU has no pending timer. Only a new input message can wake it.
+      lastBusy = -Infinity;
+      speed = 0;
+      sampleAt = performance.now();
+      sampleCount = executed;
+      report(true, 'idle');
+      return;
+    }
+    report(false);
+    if (!stopped) schedule(BUSY_MS);
+  }
+
+  function resume() {
+    credit = Math.max(credit, BUDGET);
+    schedule(0);
+  }
+
+  onmessage = function (event) {
+    var data = event.data;
+    if (data.type === 'boot') {
+      cap = data.cap;
+      queueLimit = data.queueLimit;
+      try {
+        if (typeof createMachine !== 'function') throw new Error('This build does not include the virtual machine.');
+        machine = createMachine(data.machine, data.kernel, transmit);
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      last = sampleAt = performance.now();
+      resume();
+      return;
+    }
+    if (stopped || !machine) return;
+    if (data.type === 'input') {
+      if (queue.length + data.bytes.length > queueLimit) {
+        postMessage({ type: 'refused' });
+        return;
+      }
+      for (var i = 0; i < data.bytes.length; i++) queue.push(data.bytes[i]);
+      if (paused) report(true);
+      else resume();
+    } else if (data.type === 'pause') {
+      paused = data.value;
+      if (paused) {
+        clearTimeout(timer);
+        flush();
+      } else {
+        last = sampleAt = performance.now();
+        sampleCount = executed;
+        resume();
+      }
+      report(true);
+    }
+  };
+})();
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var MACHINE_IMAGE = '__MACHINE_BASE64__';
+  var KERNEL_IMAGE = '__KERNEL_BASE64__';
+
+  var SPEED_CAP = 10e6;
+  var INPUT_LIMIT = 4096;
+  var SCROLLBACK = 2000;
+  var LINE_LIMIT = 512;
+  var PROMPT = 'blood> ';
+  var SENTINEL = '    ';
+
+  function $(id) { return document.getElementById(id); }
+
+  var app = $('app');
+  var scroll = $('scroll');
+  var log = $('log');
+  var kbd = $('kbd');
+  var splash = $('splash');
+  var pauseButton = $('pause');
+  var latest = $('latest');
+  var banner = $('banner');
+  var bannerAction = $('banner-action');
+  var commandButtons = Array.prototype.slice.call(document.querySelectorAll('[data-command]'));
+  var finePointer = matchMedia('(pointer: fine)');
+  var narrow = matchMedia('(max-width: 760px)');
+  var whole = new Intl.NumberFormat('en-GB');
+  var compact = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
+
+  var worker = null;
+  var workerUrl = null;
+  var images = null;
+  var state = 'booting';
+  var faultMessage = '';
+  var paused = false;
+  var queued = 0;
+  var typed = 0;
+
+  var lines = [];
+  var dirty = new Set();
+  var column = 0;
+  var escape = 0;
+  var follow = true;
+  var frame = 0;
+  var announcements = [];
+  var announceTimer = 0;
+
+  function stopped() {
+    return state === 'halted' || state === 'fault';
+  }
+
+  function current() {
+    return lines[lines.length - 1];
+  }
+
+  function addLine(label) {
+    var line = { text: '', host: Boolean(label), element: document.createElement('div') };
+    line.element.className = label ? 'line host' : 'line';
+    if (label) line.text = line.element.textContent = label;
+    lines.push(line);
+    log.appendChild(line.element);
+    dirty.add(line);
+    while (lines.length > SCROLLBACK) {
+      var old = lines.shift();
+      dirty.delete(old);
+      old.element.remove();
+    }
+    return line;
+  }
+
+  function newLine() {
+    var line = current();
+    dirty.add(line);
+    if (line.text.trim()) announce(line.text);
+    addLine();
+    column = 0;
+  }
+
+  function put(character) {
+    if (column >= LINE_LIMIT) newLine();
+    var line = current();
+    var head = line.text.slice(0, column);
+    while (head.length < column) head += ' ';
+    line.text = head + character + line.text.slice(column + 1);
+    column++;
+    dirty.add(line);
+  }
+
+  function receive(bytes) {
+    for (var i = 0; i < bytes.length; i++) {
+      var byte = bytes[i];
+      // Terminal control sequences must stay out of the plain-text transcript.
+      if (escape === 1) { escape = byte === 91 ? 2 : 0; continue; }
+      if (escape === 2) { if (byte >= 64 && byte <= 126) escape = 0; continue; }
+      if (byte === 27) escape = 1;
+      else if (byte === 10) newLine();
+      else if (byte === 13) column = 0;
+      else if (byte === 8) column = Math.max(0, column - 1);
+      else if (byte === 9) do { put(' '); } while (column % 8);
+      else if (byte >= 32 && byte <= 126) put(String.fromCharCode(byte));
+      dirty.add(current());
+    }
+    splash.hidden = true;
+    requestRender();
+  }
+
+  function appendText(parent, text, from, to) {
+    var part = text.slice(from, to);
+    if (!part) return;
+    if (text.lastIndexOf(PROMPT, 0) === 0 && from < PROMPT.length - 1) {
+      var split = PROMPT.length - 1 - from;
+      var prompt = document.createElement('span');
+      prompt.className = 'prompt';
+      prompt.textContent = part.slice(0, split);
+      parent.appendChild(prompt);
+      part = part.slice(split);
+    }
+    if (part) parent.appendChild(document.createTextNode(part));
+  }
+
+  function paint(line) {
+    if (line.host) return;
+    var fragment = document.createDocumentFragment();
+    if (line === current() && !stopped()) {
+      appendText(fragment, line.text, 0, column);
+      var cursor = document.createElement('span');
+      cursor.className = 'cursor';
+      cursor.textContent = line.text.charAt(column) || ' ';
+      fragment.appendChild(cursor);
+      appendText(fragment, line.text, column + 1);
+    } else {
+      appendText(fragment, line.text, 0);
+    }
+    line.element.textContent = '';
+    line.element.appendChild(fragment);
+  }
+
+  function render() {
+    frame = 0;
+    var selection = getSelection();
+    var selecting = selection && !selection.isCollapsed && log.contains(selection.anchorNode);
+    dirty.forEach(paint);
+    dirty.clear();
+    if (follow && !selecting) scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function requestRender() {
+    if (!frame) frame = requestAnimationFrame(render);
+  }
+
+  function announce(text) {
+    announcements.push(text);
+    if (announcements.length > 12) announcements.shift();
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(function () {
+      $('announce').textContent = announcements.join('\n');
+      announcements = [];
+    }, 400);
+  }
+
+  var noticeTimer = 0;
+  function notify(message) {
+    $('notice').textContent = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { $('notice').textContent = ''; }, 4000);
+  }
+
+  function setText(element, text) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+
+  function showState() {
+    var names = { booting: 'Booting', running: 'Running', idle: 'Ready', paused: 'Paused', halted: 'Powered off', fault: 'Fault' };
+    $('state').dataset.state = state;
+    setText($('state-text'), names[state]);
+
+    pauseButton.disabled = stopped();
+    pauseButton.dataset.active = String(paused);
+    setText($('pause-label'), paused ? 'Resume' : 'Pause');
+    pauseButton.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
+    $('pause-icon').setAttribute('d', paused ? 'M2 1h2v1h2v1h2v1h2v1h1v2h-1v1H8v1H6v1H4v1H2z' : 'M2 1h3v10H2zM7 1h3v10H7z');
+    commandButtons.forEach(function (button) { button.disabled = stopped(); });
+    $('keyboard').disabled = stopped();
+    kbd.readOnly = stopped();
+
+    var kind = paused && !stopped() ? 'paused' : stopped() ? state : '';
+    banner.hidden = !kind;
+    banner.dataset.kind = kind;
+    if (kind === 'paused') {
+      setText($('banner-title'), 'Paused');
+      setText($('banner-detail'), queued ? queued + (queued === 1 ? ' byte' : ' bytes') + ' waiting to be sent.' : 'Anything you type is sent when you resume.');
+      setText(bannerAction, 'Resume');
+    } else if (kind === 'halted') {
+      setText($('banner-title'), 'Powered off');
+      setText($('banner-detail'), 'Reboot to start a fresh machine.');
+      setText(bannerAction, 'Reboot');
+    } else if (kind === 'fault') {
+      setText($('banner-title'), 'Machine fault');
+      setText($('banner-detail'), faultMessage);
+      setText(bannerAction, 'Reboot');
+    }
+    bannerAction.hidden = kind === 'fault' && !images;
+    if (stopped()) splash.hidden = true;
+  }
+
+  function hex(value) {
+    // A wasm u32 with its top bit set reaches JavaScript as a negative number.
+    return '0x' + (value >>> 0).toString(16).padStart(8, '0');
+  }
+
+  var samples = [];
+  var bars = [];
+  for (var index = 0; index < 40; index++) {
+    var bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bar.setAttribute('x', String(index * 4));
+    bar.setAttribute('width', '3');
+    $('trace').appendChild(bar);
+    bars.push(bar);
+  }
+  setText($('cap'), '40 samples · capped at ' + SPEED_CAP / 1e6 + ' MIPS');
+
+  function drawTrace() {
+    bars.forEach(function (rect, i) {
+      var value = samples[samples.length - bars.length + i];
+      var height = value === undefined ? 1 : Math.max(1, Math.round(Math.min(1, value / SPEED_CAP) * 32));
+      rect.setAttribute('y', String(32 - height));
+      rect.setAttribute('height', String(height));
+      rect.style.opacity = height > 1 ? '1' : '.35';
+    });
+  }
+
+  function showTelemetry(data) {
+    var known = data && data.pc !== undefined;
+    var count = narrow.matches ? compact : whole;
+    $('el0').classList.toggle('on', Boolean(known) && data.el === 0);
+    $('el1').classList.toggle('on', Boolean(known) && data.el === 1);
+    var levels = known ? 'Exception level: EL' + data.el : 'Exception level';
+    if ($('levels').getAttribute('aria-label') !== levels) $('levels').setAttribute('aria-label', levels);
+    setText($('pc'), known ? hex(data.pc) : '—');
+    setText($('opcode'), known ? hex(data.opcode) : '—');
+    setText($('ticks'), known ? count.format(data.ticks) : '—');
+    setText($('speed'), known ? (data.speed / 1e6).toFixed(2) + ' MIPS' : '—');
+    setText($('rx'), known ? count.format(data.rx) + ' B' : '—');
+    setText($('tx'), known ? count.format(data.tx) + ' B' : '—');
+    if (known && data.sample) {
+      samples.push(data.speed);
+      if (samples.length > bars.length) samples.shift();
+      drawTrace();
+    }
+  }
+
+  function setFault(message) {
+    state = 'fault';
+    faultMessage = message;
+    paused = false;
+    showState();
+    dirty.add(current());
+    requestRender();
+  }
+
+  function onMessage(data) {
+    if (data.type === 'tx') {
+      receive(data.bytes);
+    } else if (data.type === 'refused') {
+      typed = 0;
+      notify('Input buffer full. That input was not sent.');
+    } else if (data.type === 'status') {
+      queued = data.queued;
+      showTelemetry(data);
+      if (data.state === 'fault') {
+        setFault(data.pc === undefined ? data.message : data.message + ' PC ' + hex(data.pc) + ', opcode ' + hex(data.opcode) + '.');
+        return;
+      }
+      var was = state;
+      if (data.state === 'halted') paused = false;
+      state = paused ? 'paused' : data.state;
+      showState();
+      if (state === 'halted' && was !== 'halted') {
+        dirty.add(current());
+        requestRender();
+      }
+    }
+  }
+
+  function decode(image) {
+    var binary = atob(image);
+    if (!binary.length) throw new Error('Empty image');
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  function boot() {
+    if (worker) worker.terminate();
+    worker = null;
+    state = 'booting';
+    paused = false;
+    queued = 0;
+    typed = 0;
+    escape = 0;
+    samples = [];
+    drawTrace();
+    showTelemetry(null);
+    showState();
+    splash.hidden = lines.length > 1 || current().text !== '';
+
+    try {
+      if (!images) images = { machine: decode(MACHINE_IMAGE), kernel: decode(KERNEL_IMAGE) };
+    } catch (error) {
+      setFault('No machine image in this page. Open the generated bloodos.html file.');
+      return;
+    }
+
+    try {
+      if (!workerUrl) workerUrl = URL.createObjectURL(new Blob([$('worker-source').textContent], { type: 'text/javascript' }));
+      var next = new Worker(workerUrl);
+      worker = next;
+      // A terminated worker can still have messages in flight.
+      next.onmessage = function (event) { if (worker === next) onMessage(event.data); };
+      next.onerror = function (event) {
+        event.preventDefault();
+        if (worker !== next) return;
+        next.terminate();
+        setFault(event.message || 'The machine worker could not start.');
+      };
+      next.postMessage({ type: 'boot', machine: images.machine, kernel: images.kernel, cap: SPEED_CAP, queueLimit: INPUT_LIMIT });
+    } catch (error) {
+      setFault('This browser could not start the machine worker. ' + error.message);
+    }
+  }
+
+  function reboot() {
+    if (lines.length > 1 || current().text) {
+      dirty.add(current());
+      if (current().text) addLine('reboot');
+      else {
+        lines.pop().element.remove();
+        addLine('reboot');
+      }
+      addLine();
+    }
+    column = 0;
+    follow = true;
+    latest.hidden = true;
+    requestRender();
+    boot();
+  }
+
+  function setPaused(value) {
+    if (stopped() || !worker) return;
+    paused = value;
+    state = value ? 'paused' : 'running';
+    worker.postMessage({ type: 'pause', value: value });
+    showState();
+  }
+
+  function jumpToLatest() {
+    follow = true;
+    latest.hidden = true;
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function send(bytes) {
+    if (!bytes.length) return;
+    if (stopped() || !worker) {
+      notify('The machine is stopped. Reboot to type again.');
+      return;
+    }
+    if (bytes.length > INPUT_LIMIT) {
+      notify('Too long to send. The limit is ' + whole.format(INPUT_LIMIT) + ' characters.');
+      return;
+    }
+    bytes.forEach(function (byte) {
+      if (byte === 13 || byte === 3) typed = 0;
+      else if (byte === 127) typed = Math.max(0, typed - 1);
+      else typed++;
+    });
+    jumpToLatest();
+    worker.postMessage({ type: 'input', bytes: bytes });
+  }
+
+  function encode(text) {
+    var bytes = [];
+    var skipped = 0;
+    var plain = text.replace(/\r\n|\n/g, '\r').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\t\u00a0]/g, ' ');
+    for (var i = 0; i < plain.length; i++) {
+      var code = plain.charCodeAt(i);
+      if (code === 13 || (code >= 32 && code <= 126)) bytes.push(code);
+      else skipped++;
+    }
+    if (skipped) notify('Skipped input that is not printable ASCII.');
+    return bytes;
+  }
+
+  function command(name) {
+    if (typed) send([3]);
+    send(encode(name).concat(13));
+    resetKeyboard();
+  }
+
+  var shadow = SENTINEL;
+  var composing = false;
+
+  function resetKeyboard() {
+    shadow = kbd.value = SENTINEL;
+    kbd.setSelectionRange(SENTINEL.length, SENTINEL.length);
+  }
+
+  function focusKeyboard() {
+    if (stopped()) return;
+    kbd.focus({ preventScroll: true });
+    kbd.setSelectionRange(kbd.value.length, kbd.value.length);
+  }
+
+  function settleKeyboard() {
+    if (kbd.value.length < SENTINEL.length || kbd.value.length > 64 || kbd.value.indexOf('\n') >= 0) resetKeyboard();
+  }
+
+  // Some mobile keyboards expose edits only through changes to the field.
+  kbd.addEventListener('input', function () {
+    var value = kbd.value;
+    var same = 0;
+    while (same < shadow.length && same < value.length && shadow[same] === value[same]) same++;
+    var bytes = [];
+    for (var i = same; i < shadow.length; i++) bytes.push(127);
+    shadow = value;
+    send(bytes.concat(encode(value.slice(same))));
+    if (!composing) settleKeyboard();
+  });
+  kbd.addEventListener('compositionstart', function () { composing = true; });
+  kbd.addEventListener('compositionend', function () {
+    composing = false;
+    settleKeyboard();
+  });
+  kbd.addEventListener('keydown', function (event) {
+    if (event.isComposing || event.metaKey || event.altKey) return;
+    if (event.ctrlKey) {
+      if (event.key === 'd' || (event.key === 'c' && getSelection().isCollapsed)) {
+        event.preventDefault();
+        send([event.key === 'd' ? 4 : 3]);
+        resetKeyboard();
+      }
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      send([13]);
+      resetKeyboard();
+    } else if (/^(Arrow|Home|End|Page|Delete)/.test(event.key)) {
+      event.preventDefault();
+      if (event.key === 'PageUp') scroll.scrollTop -= scroll.clientHeight * .9;
+      if (event.key === 'PageDown') scroll.scrollTop += scroll.clientHeight * .9;
+    }
+  });
+  kbd.addEventListener('focus', resetKeyboard);
+  kbd.addEventListener('click', function () { kbd.setSelectionRange(kbd.value.length, kbd.value.length); });
+
+  document.addEventListener('paste', function (event) {
+    if (!event.clipboardData) return;
+    event.preventDefault();
+    send(encode(event.clipboardData.getData('text')));
+    resetKeyboard();
+  });
+  document.addEventListener('drop', function (event) { event.preventDefault(); });
+  document.addEventListener('dragover', function (event) { event.preventDefault(); });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'l') {
+      event.preventDefault();
+      clear();
+      return;
+    }
+    if (event.target === kbd || event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) return;
+    if (event.key === ' ' && event.target.closest('button')) return;
+    focusKeyboard();
+  });
+
+  scroll.addEventListener('click', function () {
+    var selection = getSelection();
+    if (!selection || selection.isCollapsed) focusKeyboard();
+  });
+  scroll.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      focusKeyboard();
+    }
+  });
+  scroll.addEventListener('scroll', function () {
+    follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 8;
+    latest.hidden = follow;
+  });
+
+  function clear() {
+    var keep = stopped() ? null : current();
+    lines.forEach(function (line) { if (line !== keep) line.element.remove(); });
+    dirty.clear();
+    lines = [];
+    if (keep) {
+      lines.push(keep);
+      dirty.add(keep);
+    } else {
+      column = 0;
+      addLine();
+    }
+    announcements = [];
+    jumpToLatest();
+    requestRender();
+  }
+
+  function save() {
+    var text = lines.map(function (line) { return line.host ? '--- ' + line.text + ' ---' : line.text; }).join('\n');
+    var url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = 'bloodos-transcript.txt';
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  // Tapping a control must not dismiss an open on-screen keyboard.
+  Array.prototype.forEach.call(document.querySelectorAll('button'), function (button) {
+    button.addEventListener('pointerdown', function (event) {
+      if (document.activeElement === kbd) event.preventDefault();
+    });
+  });
+
+  pauseButton.addEventListener('click', function () { setPaused(!paused); });
+  $('reboot').addEventListener('click', function () {
+    reboot();
+    if (finePointer.matches) focusKeyboard();
+  });
+  bannerAction.addEventListener('click', function () {
+    if (stopped()) reboot();
+    else setPaused(false);
+    if (finePointer.matches) focusKeyboard();
+  });
+  $('clear').addEventListener('click', clear);
+  $('save').addEventListener('click', save);
+  $('keyboard').addEventListener('click', focusKeyboard);
+  latest.addEventListener('click', function () {
+    jumpToLatest();
+    if (finePointer.matches) focusKeyboard();
+  });
+  commandButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      command(button.dataset.command);
+      if (finePointer.matches) focusKeyboard();
+    });
+  });
+
+  function fit() {
+    var viewport = window.visualViewport;
+    // Pinch zoom also shrinks the visual viewport, and must not reflow the page.
+    if (viewport && viewport.scale > 1.01) return;
+    var height = viewport ? viewport.height : window.innerHeight;
+    document.documentElement.style.setProperty('--app-height', height + 'px');
+    app.classList.toggle('short', height < 500);
+    window.scrollTo(0, 0);
+  }
+  new ResizeObserver(function () { if (follow) scroll.scrollTop = scroll.scrollHeight; }).observe(scroll);
+  (window.visualViewport || window).addEventListener('resize', fit);
+  window.addEventListener('resize', fit);
+
+  addLine();
+  fit();
+  requestRender();
+  boot();
+  if (finePointer.matches) focusKeyboard();
+})();
+</script>
+</body>
+</html>
