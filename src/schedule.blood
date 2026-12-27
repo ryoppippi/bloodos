@@ -14,8 +14,8 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
     let extra = state.tasks[slot].context.x[2]
     let pid = state.tasks[slot].pid
     if op == kernel.abi.UPTIME_MS { return Cpu.now() / (Cpu.timer_hz() / 1000) }
-    if state.tasks[slot].kind == kernel.abi.APP {
-        return app_io(mut session, mut state.tasks[slot], op, arg)
+    if state.tasks[slot].kind >= kernel.abi.APP {
+        return stage_io(mut state, mut session, slot, op, arg)
     }
     if pid == 1 {
         if op >= kernel.abi.STAGE && op <= kernel.abi.REMOVE {
@@ -26,7 +26,7 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
             return 0
         }
         if op == kernel.abi.BATCH { return session.boot.flags & 1 }
-        if op == kernel.abi.EXEC { return execute(mut state, mut session) }
+        if op == kernel.abi.EXEC { return execute(mut state, mut session, arg, extra) }
         if op == kernel.abi.OUTPUT {
             if arg >= session.output.size { return kernel.abi.EOF }
             return session.output.data[arg].to_u64()
@@ -77,10 +77,10 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
             continue
         }
         let pid = state.tasks[slot].pid
-        let app = state.tasks[slot].kind == kernel.abi.APP
-        if app {
+        let stage = state.tasks[slot].stage != 0
+        if stage {
             if state.tasks[slot].quanta >= 1024 || state.tasks[slot].idle_slices >= 64 {
-                if !reap(mut state, pid, kernel.abi.TIMEOUT) { return false }
+                if !finish(mut state, mut session.job, slot, kernel.abi.TIMEOUT) { return false }
                 cursor = slot + 1
                 continue
             }
@@ -96,9 +96,9 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                 .Timer => break
                 .UnexpectedIrq => return false
                 .Fault(esr) => {
-                    let status = if app { kernel.abi.FAULTED }
+                    let status = if stage { kernel.abi.FAULTED }
                         else if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
-                    if !reap(mut state, pid, status) { return false }
+                    if !finish(mut state, mut session.job, slot, status) { return false }
                     break
                 }
                 .Call => {
@@ -111,13 +111,13 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                             report_result(session)
                             return true
                         }
-                        let status = if app { code & 255 } else { 0u64 }
-                        if !reap(mut state, pid, status) { return false }
+                        let status = if stage { code & 255 } else { 0u64 }
+                        if !finish(mut state, mut session.job, slot, status) { return false }
                         break
                     }
                     let result = syscall(mut state, mut session, slot)
-                    if app && session.status != 0 {
-                        if !reap(mut state, pid, session.status) { return false }
+                    if stage && session.status != 0 {
+                        if !finish(mut state, mut session.job, slot, session.status) { return false }
                         break
                     }
                     state.tasks[slot].context.x[0] = result

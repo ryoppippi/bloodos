@@ -17,6 +17,11 @@ EXPECTED
     cat <<'EXPECTED'
 ps           list tasks
 app          run the loaded ELF
+upper lower  change ASCII case
+wc [-l|-w|-c] count lines, words, bytes
+| < > >>     pipe, read, save, append
+             echo hi | upper > note
+snapshot     export RAM if enabled
 run          start a prime search
 kill PID     stop a worker
 mem          free 4 KiB pages

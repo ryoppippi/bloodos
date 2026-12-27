@@ -1,0 +1,136 @@
+namespace kernel
+
+priv struct Job {
+    count: u64 = 0
+    slots: [u64; 4] = [0; 4]
+    pipes: [Pipe; 3] = [Pipe {}, Pipe {}, Pipe {}]
+}
+
+priv fn stage_count(kinds: u64) -> u64 {
+    if kinds == 0 || kinds > 0xffffffff { return 0 }
+    let count = 0u64
+    let rest = kinds
+    while rest != 0 {
+        let kind = rest & 255
+        if kind < kernel.abi.APP || kind > kernel.abi.LINES { return 0 }
+        rest >>= 8
+        count += 1
+    }
+    count
+}
+
+priv fn drop_stages(mut state: System, mut job: Job) {
+    for i in 0..job.count {
+        let slot = job.slots[i]
+        if slot == 0 { continue }
+        let pid = state.tasks[slot].pid
+        let _ = remove(mut state, pid)
+        job.slots[i] = 0
+    }
+}
+
+priv fn claim_stages(mut state: System, mut job: Job, kinds: u64, pages: u64) -> bool {
+    job.count = stage_count(kinds)
+    if job.count == 0 { return false }
+    for i in 0..job.count {
+        let kind = (kinds >> (8 * i)) & 255
+        let extra = if kind == kernel.abi.APP { pages } else { 0u64 }
+        let pid = claim_image(mut state, kind, extra)
+        let .Some(slot) = locate(state, pid) else {
+            drop_stages(mut state, mut job)
+            return false
+        }
+        job.slots[i] = slot
+        state.tasks[slot].stage = i + 1
+    }
+    state.tasks[0].wait = .Pipeline
+    true
+}
+
+priv fn wake(mut task: Task, result: u64) {
+    task.context.x[0] = result
+    task.wait = .Ready
+    task.idle_slices = 0
+}
+
+priv fn finish(mut state: System, mut job: Job, slot: u64, status: u64) -> bool {
+    let position = state.tasks[slot].stage
+    let pid = state.tasks[slot].pid
+    if position == 0 { return reap(mut state, pid, status) }
+    if status != 0 {
+        drop_stages(mut state, mut job)
+    } else {
+        if !remove(mut state, pid) { return false }
+        job.slots[position - 1] = 0
+        if position < job.count {
+            let next = job.slots[position]
+            if next != 0 && state.tasks[next].wait is .PipeRead {
+                wake(mut state.tasks[next], kernel.abi.EOF)
+            }
+        }
+        if position > 1 {
+            let prev = job.slots[position - 2]
+            if prev != 0 && state.tasks[prev].wait is .PipeWrite(_) { wake(mut state.tasks[prev], 0) }
+        }
+        for active in job.slots[..job.count] {
+            if active != 0 { return true }
+        }
+    }
+    wake(mut state.tasks[0], status)
+    true
+}
+
+priv fn stream_read(mut state: System, mut session: Session, slot: u64, stage: u64) -> u64 {
+    if stage == 0 { return next_byte(mut session.input) }
+    let prev = session.job.slots[stage - 1]
+    if pipe_take(mut session.job.pipes[stage - 1]) is .Some(byte) {
+        if prev != 0 && state.tasks[prev].wait is .PipeWrite(pending) {
+            // The read just made space, so the blocked syscall can complete now.
+            let _ = pipe_give(mut session.job.pipes[stage - 1], pending)
+            wake(mut state.tasks[prev], 1)
+        }
+        return byte.to_u64()
+    }
+    if prev == 0 { return kernel.abi.EOF }
+    state.tasks[slot].wait = .PipeRead
+    0
+}
+
+priv fn stream_write(mut state: System, mut session: Session, slot: u64, stage: u64, byte: u8) -> u64 {
+    if state.tasks[slot].progress == 4096 {
+        session.status = kernel.abi.OVERFLOW
+        return 0
+    }
+    if stage + 1 == session.job.count {
+        if !append_byte(mut session.output, byte.to_u64()) {
+            session.status = kernel.abi.OVERFLOW
+            return 0
+        }
+    } else {
+        let next = session.job.slots[stage + 1]
+        if next == 0 { return 0 }
+        if state.tasks[next].wait is .PipeRead {
+            wake(mut state.tasks[next], byte.to_u64())
+        } else if !pipe_give(mut session.job.pipes[stage], byte) {
+            state.tasks[slot].wait = .PipeWrite(byte)
+        }
+    }
+    state.tasks[slot].progress += 1
+    state.tasks[slot].idle_slices = 0
+    1
+}
+
+priv fn stage_io(mut state: System, mut session: Session, slot: u64, op: u64, arg: u64) -> u64 {
+    let position = state.tasks[slot].stage
+    if position == 0 || position > session.job.count { return 0 }
+    if op == kernel.abi.KIND && state.tasks[slot].kind != kernel.abi.APP { return state.tasks[slot].kind }
+    if op == kernel.abi.READ {
+        let byte = stream_read(mut state, mut session, slot, position - 1)
+        if byte != kernel.abi.EOF { state.tasks[slot].idle_slices = 0 }
+        return byte
+    }
+    if op == kernel.abi.WRITE && arg < 256 {
+        return stream_write(mut state, mut session, slot, position - 1, arg.to_u8())
+    }
+    0
+}

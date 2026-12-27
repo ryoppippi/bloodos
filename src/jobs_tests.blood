@@ -1,0 +1,53 @@
+namespace kernel
+
+test "a forged job description cannot start service tasks or skip a stage" {
+    for kinds in [0u64, 1, 2, 3, 4, 13, 255, 0x50005, 0x500, 0x505050505, std.u64.MAX] {
+        assert stage_count(kinds) == 0
+    }
+    assert stage_count(kernel.abi.APP) == 1
+    assert stage_count(0x050c0905) == 4
+}
+
+test "a failed reservation leaves no runnable stage or live frame" {
+    let state = System {}
+    let job = Job {}
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert !claim_stages(mut state, mut job, 0x050505, 16)
+    assert state.tasks[0].wait is .Ready
+    assert free_pages(state.frames) == 50
+    for i in 2..8u64 { assert state.tasks[i].pid == 0 }
+    for slot in job.slots { assert slot == 0 }
+}
+
+test "a reader waking a blocked writer drains every pending byte before EOF" {
+    let state = System {}
+    let session = Session { boot: Boot {} }
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert claim_stages(mut state, mut session.job, 0x0505, 1)
+    for byte in 0..65u64 {
+        assert stage_io(mut state, mut session, 2, kernel.abi.WRITE, byte) == 1
+    }
+    assert state.tasks[2].wait is .PipeWrite(64)
+    assert stage_io(mut state, mut session, 3, kernel.abi.READ, 0) == 0
+    assert state.tasks[2].wait is .Ready && state.tasks[2].context.x[0] == 1
+    assert finish(mut state, mut session.job, 2, 0)
+    for byte in 1..65u64 { assert stage_io(mut state, mut session, 3, kernel.abi.READ, 0) == byte }
+    assert stage_io(mut state, mut session, 3, kernel.abi.READ, 0) == kernel.abi.EOF
+    assert finish(mut state, mut session.job, 3, 0)
+    assert state.tasks[0].wait is .Ready && free_pages(state.frames) == 50
+}
+
+test "a trapped writer cancels a blocked reader without committing output" {
+    let state = System {}
+    let session = Session { boot: Boot {} }
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert claim_stages(mut state, mut session.job, 0x0605, 1)
+    assert stage_io(mut state, mut session, 3, kernel.abi.READ, 0) == 0
+    assert state.tasks[3].wait is .PipeRead
+    assert finish(mut state, mut session.job, 2, kernel.abi.FAULTED)
+    assert state.tasks[0].wait is .Ready && state.tasks[0].context.x[0] == kernel.abi.FAULTED
+    assert free_pages(state.frames) == 50 && session.output.size == 0
+}

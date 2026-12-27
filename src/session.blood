@@ -9,6 +9,7 @@ priv struct Bytes {
 priv struct Session {
     boot: Boot
     files: Files = Files {}
+    job: Job = Job {}
     input: Bytes = Bytes {}
     output: Bytes = Bytes {}
     status: u64 = 0
@@ -55,33 +56,38 @@ priv fn export_files(files: Files) -> bool needs { Mmio } {
     true
 }
 
-priv fn execute(mut state: System, mut session: Session) -> u64 needs { Mmu, BootSource } {
+priv fn execute(mut state: System, mut session: Session, kinds: u64, staged: u64) -> u64 needs { Mmu, BootSource } {
+    let count = stage_count(kinds)
+    if count == 0 || staged > 1 { return kernel.abi.BAD_PIPE }
     session.status = 0
-    session.output.size = 0
-    session.input.cursor = 0
-    let size = session.boot.elf_size
-    if size == 0 { return kernel.abi.NO_APP }
-    let .Some(image) = application(size) else { return kernel.abi.BAD_IMAGE }
-    let pid = claim_image(mut state, kernel.abi.APP, image.pages)
-    let .Some(slot) = locate(state, pid) else { return kernel.abi.NO_SPACE }
-    map_program(state.tasks[slot].space, image)
-    state.tasks[slot].context.pc = image.entry
-    state.tasks[0].wait = .Child(pid)
-    0
-}
-
-priv fn app_io(mut session: Session, mut task: Task, op: u64, arg: u64) -> u64 {
-    if op == kernel.abi.READ {
-        let byte = next_byte(mut session.input)
-        if byte != kernel.abi.EOF { task.idle_slices = 0 }
-        return byte
-    }
-    if op == kernel.abi.WRITE && arg < 256 {
-        if append_byte(mut session.output, arg) {
-            task.idle_slices = 0
-            return 1
+    session.job = Job {}
+    if staged == 1 {
+        session.input = std.mem.replace(mut session.output, Bytes {})
+    } else {
+        session.output.size = 0
+        session.input.size = session.boot.input_size
+        if session.input.size != 0 {
+            let n = session.input.size
+            BootSource.read(mut session.input.data[..n], BOOT_INPUT)
         }
-        session.status = kernel.abi.OVERFLOW
+    }
+    session.input.cursor = 0
+    let image = Program { entry: 0 }
+    for i in 0..count {
+        if ((kinds >> (i * 8)) & 255) != kernel.abi.APP { continue }
+        if session.boot.elf_size == 0 { return kernel.abi.NO_APP }
+        let .Some(program) = application(session.boot.elf_size) else { return kernel.abi.BAD_IMAGE }
+        image = move program
+        break
+    }
+    if !claim_stages(mut state, mut session.job, kinds, image.pages) { return kernel.abi.NO_SPACE }
+    for slot in session.job.slots[..count] {
+        if state.tasks[slot].kind == kernel.abi.APP {
+            map_program(state.tasks[slot].space, image)
+            state.tasks[slot].context.pc = image.entry
+        } else {
+            map_user(state.tasks[slot].space)
+        }
     }
     0
 }

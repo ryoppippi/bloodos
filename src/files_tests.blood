@@ -55,3 +55,15 @@ test "append never changes a destination on overflow" {
     assert files.items[0].size == 512
     assert files.items[0].data[511] == 'x'
 }
+
+test "packed file arguments reject gaps and bytes outside the filename alphabet" {
+    let files = Files {}
+    let buffer = Bytes {}
+    for word in [0u64, 0x620061, 0x2e2e, 0x2f, 0x80, 0x200a] {
+        assert file_call(mut files, mut buffer, kernel.abi.STORE, word, 0) == kernel.abi.BAD_NAME
+    }
+    assert file_call(mut files, mut buffer, kernel.abi.STORE, 'a', 'b') == kernel.abi.BAD_NAME
+    assert vacant(files) is .Some(0)
+    assert file_call(mut files, mut buffer, kernel.abi.FILENAME, std.u64.MAX, 0) == 0
+    assert file_call(mut files, mut buffer, kernel.abi.FILESIZE, 8, 0) == 0
+}

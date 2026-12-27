@@ -60,10 +60,15 @@ pub fn start() needs { Syscall } {
     let kind = Syscall.call(kernel.abi.KIND, 0, 0)
     if kind == kernel.abi.ECHO { echo() }
     if kind == kernel.abi.PRIMES { search() }
+    if kind >= kernel.abi.UPPER {
+        let code = filter(kind)
+        let _ = Syscall.call(kernel.abi.EXIT, code, 0)
+        return
+    }
     if kind == kernel.abi.SHELL {
         let _ = Syscall.call(kernel.abi.YIELD, 0, 0)
         if Syscall.call(kernel.abi.BATCH, 0, 0) == 1 {
-            let result = Syscall.call(kernel.abi.EXEC, 0, 0)
+            let result = Syscall.call(kernel.abi.EXEC, kernel.abi.APP, 0)
             let _ = Syscall.call(kernel.abi.EXIT, result & 0xffff, 0)
             return
         }

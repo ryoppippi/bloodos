@@ -111,3 +111,64 @@ test('a live export and a clean shutdown save the same restorable RAM directory'
   assert.doesNotMatch(log.toString(), /blood>|\x1e/)
   assert.doesNotMatch(session(bootRecord(), 'snapshot\rhalt\r').toString(), /\x1e/)
 })
+
+test('four independent stages transfer more than one pipe capacity and commit the result', () => {
+  const record = bootRecord({ program: upper, input: Buffer.from('a b\n'.repeat(100)) })
+  const log = session(record, 'app | lower | app | wc > counts\rcat counts\r' +
+    'echo Hello guest | app > note\recho second >> note\rlower <note | wc\r' +
+    'cat note | upper\rcat note | wc -w\rmem\rhalt\r').toString()
+  assert.match(log, /cat counts\n100 200 400\n/)
+  assert.match(log, /lower <note \| wc\n2 3 19\n/)
+  assert.match(log, /cat note \| upper\nHELLO GUEST\nSECOND\n/)
+  assert.match(log, /cat note \| wc -w\n3\n/)
+  assert.match(log, /\n50\/64 pages free/)
+})
+
+test('a failed stage leaves the old file and the shell usable', () => {
+  const record = bootRecord({ program: instruction(0), input: Buffer.alloc(513, 65) })
+  const log = session(record, 'write memo original\rcat | app | wc >memo\rcat > memo\r' +
+    'cat nope | upper >memo\recho hello | lower | >memo\rcat memo\rmem\ripc 0\rhalt\r').toString()
+  assert.match(log, /Application fault\./)
+  assert.match(log, /Limit is 512 bytes per file\./)
+  assert.match(log, /File not found\./)
+  assert.match(log, /Invalid pipeline\./)
+  assert.match(log, /cat memo\noriginal\n/)
+  assert.match(log, /\n50\/64 pages free/)
+  assert.match(log, /PID 2 replied with 0/)
+})
+
+test('lack of slots rolls back all stages and allows the next job', () => {
+  const log = session(bootRecord(), 'run\r'.repeat(5) + 'echo a | upper\rmem\rkill 7\recho a|upper\rmem\rhalt\r').toString()
+  assert.match(log, /Not enough free pages or slots\./)
+  assert.match(log, /\n15\/64 pages free/)
+  assert.match(log, /echo a\|upper\nA\n/)
+  assert.match(log, /\n22\/64 pages free/)
+})
+
+test('four processes drain a full input and can repeat without retaining pipe bytes', () => {
+  const input = Buffer.from('a b\n'.repeat(1024))
+  const log = session(bootRecord({ program: upper, input }), 'app|app|app|wc\recho ping|lower\rmem\rhalt\r').toString()
+  assert.match(log, /1024 2048 4096\n/)
+  assert.match(log, /echo ping\|lower\nping\n/)
+  assert.match(log, /\n50\/64 pages free/)
+})
+
+test('append refusal keeps all previous bytes and input redirection can replace the same file', () => {
+  const log = session(bootRecord({ input: Buffer.alloc(512, 97) }),
+    'cat >a\recho hello >>a\rupper <a >a\rcat a | wc -c\rcat a\rhalt\r').toString()
+  assert.match(log, /Limit is 512 bytes per file\./)
+  assert.match(log, /cat a \| wc -c\n512\n/)
+  assert.match(log, /cat a\nA{512}\n/)
+})
+
+test('hand-written apps cannot query the task table, send messages or change RAM files', () => {
+  for (const [op, arg] of [[4, 2], [6, 0], [8, 0], [10, 0], [24, 97], [25, 0]]) {
+    const image = instruction(0xd2800000 + op * 32) // mov x0, #op
+    const code = Number(image.readBigUInt64LE(Number(image.readBigUInt64LE(32)) + 8))
+    const words = [0xd2800001 + arg * 32, 0xd2800002, 0xd4000001, 0xaa0003e1, 0xd2800040, 0xd4000001]
+    words.forEach((word, i) => image.writeUInt32LE(word, code + 4 * (i + 1)))
+    const log = session(bootRecord({ program: image, live: true }), 'write a safe\rapp\rcat a\rhalt\r')
+    assert.match(log.toString(), /blood> app\nblood> cat a\nsafe\n/)
+    assert.doesNotMatch(log.toString(), /\x1e/)
+  }
+})
