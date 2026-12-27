@@ -158,7 +158,7 @@
               if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/open" else "${pkgs.xdg-utils}/bin/xdg-open"
             } "$file"
           '';
-          browserTest = pkgs.writeShellScript "bloodos-test-browser" ''
+          chromeEnv = ''
             export PLAYWRIGHT_CORE=${pkgs.playwright-driver}
             export CHROME="''${CHROME:-${
               if pkgs.stdenv.hostPlatform.isDarwin then
@@ -166,7 +166,23 @@
               else
                 lib.getExe pkgs.chromium
             }}"
+          '';
+          browserTest = pkgs.writeShellScript "bloodos-test-browser" ''
+            ${chromeEnv}
             exec ${lib.getExe pkgs.nodejs_24} ${./test/browser.cjs} ${web}/bloodos.html
+          '';
+          loopbackTests = pkgs.runCommand "bloodos-loopback-tests" { } ''
+            mkdir -p "$out/test"
+            cp ${./test/lab.mjs} "$out/test/lab.mjs"
+            cp ${./test/http-bridge.mjs} "$out/test/http-bridge.mjs"
+            ln -s ${runner}/cli "$out/cli"
+            ln -s ${runner}/build "$out/build"
+          '';
+          labTest = pkgs.writeShellScript "bloodos-test-lab" ''
+            set -eu
+            ${chromeEnv}
+            (cd ${loopbackTests} && ${lib.getExe pkgs.nodejs_24} --test test/*.mjs)
+            exec ${lib.getExe pkgs.nodejs_24} ${./test/browser-lab.cjs} ${lib.getExe launch}
           '';
           runner = pkgs.runCommand "bloodos-runner" { } ''
             mkdir -p "$out/build"
@@ -182,6 +198,7 @@
             ln -s ${image}/kernel.elf "$out/build/kernel.elf"
             ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
             ln -s ${samples}/http.elf "$out/build/http.elf"
+            ln -s ${web}/bloodos.html "$out/build/bloodos.html"
           '';
           launch = pkgs.writeShellApplication {
             name = "bloodos";
@@ -200,7 +217,12 @@
             inherit image samples web;
             proof =
               pkgs.runCommand "bloodos-supplementary-proofs"
-                { nativeBuildInputs = tools ++ [ pkgs.lean4 pkgs.stdenv.cc ]; }
+                {
+                  nativeBuildInputs = tools ++ [
+                    pkgs.lean4
+                    pkgs.stdenv.cc
+                  ];
+                }
                 ''
                   ${guestSetup}
                   cp -R ${guest}/. .
@@ -218,6 +240,11 @@
             type = "app";
             program = "${browserTest}";
             meta.description = "Exercise the offline page in a fresh headless Chrome profile";
+          };
+          apps.test-lab = {
+            type = "app";
+            program = "${labTest}";
+            meta.description = "Check both loopback servers and compile a Blood app in Chrome";
           };
           devShells.default = pkgs.mkShellNoCC {
             packages = developmentTools;

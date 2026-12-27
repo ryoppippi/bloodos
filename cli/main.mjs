@@ -1,10 +1,11 @@
 import { once } from 'node:events'
 import { join } from 'node:path'
-import { lstatSync, writeFileSync } from 'node:fs'
+import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { runApp, runShell } from './board.mjs'
-import { programFrom, readBounded } from './build.mjs'
+import { compile, programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
+import { createLab } from './lab.mjs'
 
 const usage = `BloodOS • one ARM64 guest, two machines
 
@@ -12,6 +13,7 @@ const usage = `BloodOS • one ARM64 guest, two machines
   bloodos shell [app]             attach an app, then type app at the prompt
     --restore FILE.bfs            restore a saved RAM directory at boot
     --save FILE.bfs               save on a clean halt to a new file
+  bloodos lab [--port N]          edit Blood in the browser with a local compiler
   bloodos serve [app] [--port N]  serve requests on 127.0.0.1 via fresh Wasm guests
   bloodos build file.blood -o FILE.elf
   bloodos run [--wasm] app        compile if needed, run and return its exit code
@@ -70,7 +72,7 @@ async function main() {
   if (values.help || positionals[0] === 'help') return console.log(usage)
   const [command = 'shell', file] = positionals
   if (positionals.length > 2 || (values.wasm && command !== 'run') ||
-      (values.port !== undefined && command !== 'serve') ||
+      (values.port !== undefined && command !== 'serve' && command !== 'lab') ||
       (command !== 'shell' && (values.save !== undefined || values.restore !== undefined)) ||
       (values.output !== undefined && command !== 'build')) throw new Error(usage)
   if (command === 'shell') return shell(file, values)
@@ -78,6 +80,11 @@ async function main() {
     if (!file?.endsWith('.blood') || !values.output) throw new Error(usage)
     writeFileSync(values.output, await programFrom(file), { flag: 'wx', mode: 0o600 })
     return
+  }
+  if (command === 'lab') {
+    if (file !== undefined) throw new Error(usage)
+    const html = readFileSync(join(import.meta.dirname, '../build/bloodos.html'), 'utf8')
+    return listen(createLab(html, compile), values.port)
   }
   if (command === 'serve') {
     const program = await programFrom(file ?? join(import.meta.dirname, '../build/http.elf'))
