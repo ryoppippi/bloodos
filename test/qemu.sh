@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-printf 'help\recho hellp\177o\r\nipc\rhalt\r' | \
-    timeout 10 ./qemu.sh build/kernel.elf -d int -D build/irq.log > build/serial.log
+printf 'help\recho hellp\177o\r\nipc\rhalt\r' > build/input.bin
+timeout 10 ./qemu.sh build/kernel.elf -d int -D build/irq.log < build/input.bin > build/serial.log
 cat build/serial.log
 {
     cat <<'EXPECTED'

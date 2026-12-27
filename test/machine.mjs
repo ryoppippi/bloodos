@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { createMachine } from '../web/vm.mjs'
+
+const wasm = readFileSync('build/machine.wasm')
+const kernel = readFileSync('build/kernel.elf')
+const module = new WebAssembly.Module(wasm)
+
+function drive(cpu) {
+  for (let i = 0; i < 500; i++) {
+    const status = cpu.step(50000)
+    if (status === 1 || status === 2) return status
+    if (status !== 0) {
+      const hex = n => '0x' + (n >>> 0).toString(16)
+      assert.fail(`status ${status} at EL${cpu.el()} ${hex(cpu.pc())}, instruction ${hex(cpu.instruction())}`)
+    }
+  }
+  assert.fail('Guest did not stop or wait for input')
+}
+
+test('the only host capability is UART output', () => {
+  assert.deepEqual(WebAssembly.Module.imports(module), [{ module: 'env', name: 'tx', kind: 'function' }])
+  const { exports: cpu } = new WebAssembly.Instance(module, { env: { tx: assert.fail } })
+  const ram = new Uint8Array(cpu.memory.buffer, cpu.ram_ptr(), 32 << 20)
+  assert.equal(ram.some(Boolean), false)
+  new DataView(ram.buffer, ram.byteOffset).setUint32(0, 0xffffffff, true)
+  cpu.boot(0x40000000)
+  assert.equal(cpu.step(0), 0)
+  for (let i = 0; i < 1024; i++) assert.equal(cpu.rx(i), 1)
+  assert.equal(cpu.rx(0), 0)
+  assert.equal(cpu.step(1), 3)
+  assert.equal(cpu.pc(), 0x40000000)
+  assert.equal(cpu.instruction() >>> 0, 0xffffffff)
+  assert.equal(cpu.step(100), 3)
+  cpu.boot(0x42000000)
+  assert.equal(cpu.step(10), 4)
+})
+
+test('the loader rejects invalid headers, addresses, overlapping segments and truncated images', () => {
+  const load = image => createMachine(wasm, image, assert.fail)
+  const header = Number(kernel.readBigUInt64LE(32))
+  const second = header + 56
+  for (const mutate of [
+    image => image.writeUInt8(0, 0),
+    image => image.writeUInt16LE(62, 18),
+    image => image.writeUInt16LE(0, 54),
+    image => image.writeBigUInt64LE(0xffffffffffffffffn, 32),
+    image => image.writeBigUInt64LE(0x40080001n, 24),
+    image => image.writeBigUInt64LE(0x42000000n, header + 24),
+    image => image.writeBigUInt64LE(0n, header + 40),
+    image => {
+      image.writeBigUInt64LE(0x40080000n, second + 16)
+      image.writeBigUInt64LE(0x40080000n, second + 24)
+    },
+  ]) {
+    const image = Buffer.from(kernel)
+    mutate(image)
+    assert.throws(() => load(image), /ELF/)
+  }
+  for (const length of [0, 8, 64, 4096]) assert.throws(() => load(kernel.subarray(0, length)), /ELF/)
+})
+
+test('the same guest echoes edited serial input byte for byte on QEMU and Wasm', () => {
+  const serial = []
+  const cpu = createMachine(wasm, kernel, byte => serial.push(byte))
+  assert.equal(cpu.el(), 1)
+  assert.equal(cpu.pc(), Number(kernel.readBigUInt64LE(24)))
+  assert.equal(drive(cpu), 1)
+  assert.ok(cpu.ticks() >= 6)
+  assert.equal(cpu.instruction() >>> 0, 0xd503207f)
+  const sleeping = cpu.pc()
+  assert.equal(cpu.step(100000), 1)
+  assert.equal(cpu.pc(), sleeping)
+  for (const byte of readFileSync('build/input.bin')) assert.equal(cpu.rx(byte), 1)
+  assert.equal(drive(cpu), 2)
+  assert.equal(cpu.el(), 1)
+  assert.equal(cpu.step(1), 2)
+  assert.deepEqual(Buffer.from(serial), readFileSync('build/serial.log'))
+})
+
+test('QEMU and Wasm agree on the syndrome, saved PC and fault address of five exceptions', () => {
+  const serial = []
+  const cpu = createMachine(wasm, readFileSync('build/exceptions.elf'), byte => serial.push(byte))
+  assert.equal(drive(cpu), 2)
+  assert.equal(cpu.ticks(), 0)
+  const expected = readFileSync('build/exceptions.log', 'ascii')
+  assert.equal(expected.trim().split('\n').length, 5)
+  assert.equal(Buffer.from(serial).toString('ascii'), expected)
+})

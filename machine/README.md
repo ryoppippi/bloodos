@@ -21,3 +21,9 @@ Instantiate a fresh module per reset. Supply `env.tx(byte)` as a synchronous UAR
 The virtual counter runs at 1 MHz and advances by one per instruction attempt. WFI can skip ahead to an enabled, unmasked timer deadline. Queued UART input can also wake WFI when the guest enables the receive interrupt. The PL011 subset supports data, flags and a receive interrupt on SPI 33. The GICv2 subset models this input and physical timer PPI 30. Idle time does not advance the clock.
 
 The MMU walks TTBR0_EL1 on every access with T0SZ 25 and a 4 KiB granule. It supports L1 and L2 blocks, L3 pages, access flags, hierarchical access and execute permissions. There is no translation cache. SIMD, floating point, other translation regimes and general-purpose OS support are outside this subset.
+
+## Differential checks
+
+From the repository root, run `./build.sh && ./machine/build.sh && ./test/qemu.sh && ./test/machine.sh`.
+The tests compare serial output from the same ELF on QEMU and Wasm, including an edit and an IPC round trip.
+A separate exception probe compares the syndrome, return address and fault address for an SVC, three data aborts and an instruction abort.
