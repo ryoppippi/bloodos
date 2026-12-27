@@ -37,13 +37,21 @@ The build links `core.elf` first. It contains the normal kernel and built-ins. I
 ### The instant of the fork
 
 1. The outer shell owns the physical UART. It forwards keys and waits for the board to ask for another byte. Ctrl+Z leaves the board suspended at that boundary. The shell can still export its own files while an inner prompt is active.
-2. `fork PID` accepts only a suspended board. The [kernel](../guest/src/board.blood) allocates another process with its own translation tables, copies the saved ARM64 registers and copies the four stack pages that hold the interpreter's CPU and serial state. The unfinished command lives in the inner shell's memory.
+2. `fork PID` accepts any detached board, frozen or running in the background. The [kernel](../guest/src/board.blood) allocates another process with its own translation tables, copies the saved ARM64 registers and copies the four stack pages that hold the interpreter's CPU and serial state. The unfinished command lives in the inner shell's memory.
 3. Both sets of nine RAM descriptors become read-only. The first write to a frozen block traps to the outer EL1. The [handler](../guest/src/board_memory.blood) checks the exception class, write permission fault and address. If the peer still uses the block, it copies 2 MiB to a free block. A sole owner can reuse its block. The kernel installs the writable mapping for this process and retries the instruction.
 4. `ps` counts physical blocks that both maps still reference. After the `twins` writes, each board reports `7/9 shared`. Two private copies account for the extra 4 MiB. Stopping either process makes the survivor the sole owner of all its blocks.
 
 The physical pool has eleven blocks. The two spare blocks cover the two regions that the current inner kernel changes after the fork. If a write needs a third private copy while all blocks are occupied, the kernel stops the writer and preserves the peer. A new board clears its RAM before boot. The normal `mem` counter covers only the small-frame pool.
 
-A detached board stays frozen until `nest PID` resumes it. If the inner kernel powers off, the monitor returns any prefetched byte to the outer shell. Ctrl+D at an empty prompt shuts down the foreground OS. The [shell demonstration](../guest/src/boards.blood) sends the same keys through these calls and waits for the inner CPU to reach its input wait before forking. Shutting down the outer OS discards all its boards.
+If the inner kernel powers off, the monitor returns any prefetched byte to the outer shell. Ctrl+D at an empty prompt shuts down the foreground OS. The [shell demonstration](../guest/src/boards.blood) sends the same keys through these calls and waits for the inner CPU to reach its input wait before forking. Shutting down the outer OS discards all its boards.
+
+### Background boards
+
+Ctrl+Z leaves the board blocked in its read from the console, so the scheduler skips it. `bg PID` answers that read and marks the board live. From then on a poll for a key returns at once with nothing, and a blocking read parks the board until someone attaches. In between, the scheduler gives it ordinary 10 ms slices.
+
+A live board does not own the UART. The outer kernel appends its output to a [1,024-byte log](../guest/src/log.blood) instead. `bg` first asks the monitor to repeat the line it was on, so the log starts at a line boundary and holds the unfinished line at its end. `nest PID` prints the log and hands over the keyboard. When the log fills up, the oldest line goes first and the next attach reports the loss.
+
+A fork copies the log and the live state together with the registers. The timer can interrupt the interpreter at any instruction and the copy resumes there. If a live board powers off or faults, `ps` lists it as `done`. Its log and memory stay until `nest PID` prints the ending or `kill PID` discards it.
 
 ## Boot and isolation
 

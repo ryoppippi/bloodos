@@ -4,7 +4,7 @@
 nix run .#verify
 ```
 
-The [runner](../tools/verify.blood) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all twelve tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
+The [runner](../tools/verify.blood) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all thirteen tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
 
 From `guest/` in the development shell, run `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. For all models on one engine, use `blood test --engine vm --tag verify --timeout 180`.
 
@@ -27,6 +27,7 @@ passing a random sample cannot satisfy this check.
 | [Mappings](../guest/src/mapping_model_tests.blood) | 2,041 | Use every contiguous extent in the 16-page window, three permission sets and five file lengths. Check table indices, descriptor bits and copy sizes in the actual page plan. |
 | [Boot record](../guest/src/boot_model_tests.blood) | 1,075 | Check a blank header, every single-bit change to a blank or explicit zero-grant header, and each flag value 0–32 paired with each mask 0–16. Compare acceptance and decoded fields. |
 | [Forked RAM](../guest/src/board_model_tests.blood) | 3,961 | All 55 occupancies of nine out of eleven 2 MiB blocks in ascending order, nine target positions and eight combinations of peer use of the target and free pair. Check refusal on exhaustion, sole ownership, block choice and protection. Ignoring the peer must produce a counterexample. |
+| [Background log](../guest/src/log_model_tests.blood) | 9,841 | Every sequence of up to eight bytes from two letters and a line break, in a four-byte log. The log must hold the newest output, stay in bounds and drop nothing before it is full. It may cut only a line that does not fit. Refusing new bytes must produce a counterexample. |
 | [App grants](../guest/src/grants_model_tests.blood) | 497 | Decode all 16 explicit masks and classify 31 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
 | [RAM files](../guest/src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
 | [Pipe](../guest/src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
@@ -123,6 +124,14 @@ machine up front. The first writer copies the shared blocks. The second
 still faults on its read-only descriptors but can keep the originals.
 Tests also cover termination, a second fork, a clean boot after reuse and
 numbered snapshot requests while the inner shell holds a partial line.
+
+The [background tests](../test/background.mjs) let a detached board run while
+the outer shell works. A command that was interrupted must print its result
+exactly once after the next attach. Time slices must stand still for a frozen
+board and grow for a live one. A board is also forked in the middle of a prime
+search. Stopping the search in one copy must leave the other running. Slice
+counts depend on the host, so these tests assert the same conditions on each
+machine without comparing the two transcripts byte for byte.
 
 The fork model above checks block selection in a finite domain. These
 machine runs exercise the fault handler, register copies and page tables

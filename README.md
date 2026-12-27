@@ -27,7 +27,7 @@ From a checkout on an Apple silicon Mac or on ARM64 or x86-64 Linux, choose a co
 | `nix run .#web` | Open the self-contained HTML console in the default browser |
 | `nix run . -- lab` | Print a local URL for editing and compiling Blood apps |
 | `nix run . -- witness` | Replay a file model counterexample on both machines |
-| `nix run .#verify` | Check twelve finite models and eight compiler rejections with Blood |
+| `nix run .#verify` | Check thirteen finite models and eight compiler rejections with Blood |
 | `nix build .#release` | Build `result/bloodos.html`, `result/bloodos.zip` and `result/SHA256SUMS` |
 
 **No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, five apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.
@@ -44,11 +44,22 @@ Start a fresh shell with `nix run .`, `nix run . -- shell --wasm` or **Reboot**.
 6. Run `ps`, then `cat flag`. The boards now share seven blocks. The outer file still says `OUTER`.
 7. Run `kill 3`, then `nest 4` and `cat flag`. Blue survives. Type `halt` to return to the outer shell, then `mem` to see the 50 free pages again.
 
-Use the PIDs printed by the shell if you have already run other commands. A board freezes while detached. You can have two inner boards at one level. **Save RAM** exports the outer directory only. Rebooting loses both inner machines.
+Use the PIDs printed by the shell if you have already run other commands. Ctrl+Z freezes a board, and `bg PID` lets it run while you use the outer shell. You can have two inner boards at one level. **Save RAM** exports the outer directory only. Rebooting loses both inner machines.
 
 For a shorter tour, run `nix run . -- demo`. An ARM64 app draws the Mandelbrot set, two processes exchange text through a pipe and the kernel stops a process that tries to read privileged memory. The launcher compares every serial byte from QEMU and Wasm through shutdown. **Demo** in the browser runs the commands and leaves the shell open.
 
 ![An ARM64 Mandelbrot application followed by a pipeline and a denied kernel read](docs/demo.png)
+
+### Fork a machine while it is working
+
+The board does not have to be idle. Start a prime search inside it, detach and give it time in the background.
+
+1. On a fresh boot type `nest`, then `run` at the `| blood>` prompt. Press **Ctrl+Z**.
+2. Type `bg 3`. Run `ps` twice. The slice count for the board keeps growing while you type.
+3. Type `fork 3`. The copy is live too, and its prime search carries on from the same number.
+4. Type `nest 3`, then `kill 3` to stop the search in this copy only. Detach, type `nest 4` and run `ps`. The other search is still going.
+
+Anything a background board prints waits in the outer kernel until you return with `nest`. The kernel keeps the newest 1,024 bytes per board and says so if it had to drop earlier lines.
 
 ## Can a failed write delete a file?
 
