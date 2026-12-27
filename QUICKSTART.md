@@ -10,7 +10,7 @@ Watch the second shell stop halfway through `write world `. BloodOS forks its ru
 2. Press **Ctrl+Z** or tap **^Z**. Type `nest 4`, then `cat world`. You should see `| BLUE`.
 3. Type `halt` to shut down just this copy. Run `ps` in the outer shell and `nest 3` to revisit the survivor.
 
-The `|` prefix marks the inner prompt. **Ctrl+Z** freezes a machine. `bg PID` lets it run while you use the outer shell, and `nest PID` shows what it printed. `halt` or Ctrl+D on an empty line shuts down the foreground OS. **Save RAM** saves the outer shell's files only. Rebooting discards both inner boards.
+The `|` prefix marks the inner prompt. **Ctrl+Z** freezes a machine. `bg PID` lets it run while you use the outer shell, and `nest PID` shows what it printed. `halt` or Ctrl+D on an empty line shuts down the foreground OS. **Save RAM** saves the outer shell's files only. Run `cat 3:world > red` in the outer shell to copy a file out of PID 3 first. Rebooting discards both inner boards.
 
 To choose your own ending, reboot and type `nest`. At the inner prompt type `echo hello ` with a trailing space and press **Ctrl+Z** before Enter. Type `fork 3`, then `nest 3`. Finish the command, detach again and type `nest 4` to finish it a second way.
 

@@ -53,6 +53,16 @@ A live board does not own the UART. The outer kernel appends its output to a [1,
 
 A fork copies the log and the live state together with the registers. The timer can interrupt the interpreter at any instruction and the copy resumes there. If a live board powers off or faults, `ps` lists it as `done`. Its log and memory stay until `nest PID` prints the ending or `kill PID` discards it.
 
+### Reading another OS's files
+
+`cat 3:world` runs in the outer shell and reads a file that exists only inside PID 3. The outer kernel does not look into the board's RAM. It sends the same five bytes that a [live console](snapshots.md) uses to request a snapshot. The inner shell handles them between keystrokes, even in the middle of a line, and its own kernel answers with a framed archive.
+
+1. The board wakes as it would for `bg`. The kernel hands the request to its next reads and suspends the outer shell.
+2. The monitor passes frame bytes through without adding them to the visible line. The outer kernel never prints them. It [collects a frame](../guest/src/pull.blood) only from the board it asked and only with the expected number.
+3. The [archive decoder](../guest/src/archive.blood) that validates a restored snapshot checks the length, names and checksum. The named file then becomes the input of the pipeline. Nothing is added to the outer directory unless the command redirects into it.
+
+The shell resumes with an error if the board stops first, sends a damaged frame or goes idle without answering. Each read transfers the whole inner directory, up to 4,257 bytes. The checksum detects damage. It does not authenticate the inner OS. Running `snapshot` at an inner prompt has no effect outside, because the outer kernel discards frames it did not request.
+
 ## Boot and isolation
 
 At reset, the entry assembly masks interrupts, installs the EL1 stack and exception vectors, and calls Blood. The kernel creates translation tables and tests a pair of non-yielding EL0 loops. Each stores its label at the same virtual stack address in a different address space, then checks the saved label against its thread pointer on every iteration. Six physical timer interrupts must produce `ABABAB`, with a counter increasing at each resumption. A final probe must take a data abort reading the kernel entry. These checks run before the shell starts.

@@ -44,7 +44,7 @@ Start a fresh shell with `nix run .`, `nix run . -- shell --wasm` or **Reboot**.
 6. Run `ps`, then `cat flag`. The boards now share seven blocks. The outer file still says `OUTER`.
 7. Run `kill 3`, then `nest 4` and `cat flag`. Blue survives. Type `halt` to return to the outer shell, then `mem` to see the 50 free pages again.
 
-Use the PIDs printed by the shell if you have already run other commands. Ctrl+Z freezes a board, and `bg PID` lets it run while you use the outer shell. You can have two inner boards at one level. **Save RAM** exports the outer directory only. Rebooting loses both inner machines.
+Use the PIDs printed by the shell if you have already run other commands. Ctrl+Z freezes a board, and `bg PID` lets it run while you use the outer shell. You can have two inner boards at one level. **Save RAM** exports the outer directory only, but you can [copy files out](#pipe-a-file-out-of-another-os) first. Rebooting loses both inner machines.
 
 For a shorter tour, run `nix run . -- demo`. An ARM64 app draws the Mandelbrot set, two processes exchange text through a pipe and the kernel stops a process that tries to read privileged memory. The launcher compares every serial byte from QEMU and Wasm through shutdown. **Demo** in the browser runs the commands and leaves the shell open.
 
@@ -60,6 +60,18 @@ The board does not have to be idle. Start a prime search inside it, detach and g
 4. Type `nest 3`, then `kill 3` to stop the search in this copy only. Detach, type `nest 4` and run `ps`. The other search is still going.
 
 Anything a background board prints waits in the outer kernel until you return with `nest`. The kernel keeps the newest 1,024 bytes per board and says so if it had to drop earlier lines.
+
+### Pipe a file out of another OS
+
+Files inside a board belong to that board. The outer shell can still read them. Put the PID and a colon in front of the name.
+
+```text
+cat 3:world
+cat 4:world | upper > note
+wc -c < 3:world
+```
+
+The outer kernel asks the inner shell for its directory over the serial console, checks the reply and feeds the file to the pipe. An unfinished command at the inner prompt stays where it was. Reading wakes a frozen board, as `bg` does. You can only read, so a pipe never writes into another OS. Copy a file out this way and **Save RAM** will keep it.
 
 ## Can a failed write delete a file?
 

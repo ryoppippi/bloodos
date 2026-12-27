@@ -136,6 +136,12 @@ on the Wasm board, where the test controls every CPU step. One waits until
 nothing is left to schedule and finds the finished board listed as `done`. The
 other detaches in the middle of a long line.
 
+The [cross-OS tests](../test/pull.mjs) read files with the same name from two
+forks, save one through a pipe and then finish the command that each inner
+prompt was holding. No frame byte may reach the terminal. Unit tests send a
+full directory through the [frame reader](../guest/src/pull_tests.blood) and
+reject foreign, damaged and oversized replies.
+
 The fork model above checks block selection in a finite domain. These
 machine runs exercise the fault handler, register copies and page tables
 that the model leaves out.
