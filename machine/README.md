@@ -1,0 +1,23 @@
+# BloodOS machine
+
+This single-core, little-endian AArch64 interpreter targets the integer-only BloodOS guest. Build from this directory with a Rust toolchain that includes `wasm32-unknown-unknown`.
+
+```sh
+rustc --edition=2021 --target wasm32-unknown-unknown --crate-type=cdylib -O -C strip=symbols lib.rs -o machine.wasm
+rustc --edition=2021 --test lib.rs -o test-machine
+./test-machine
+```
+
+## Host interface
+
+Instantiate a fresh module per reset. Supply `env.tx(byte)` as a synchronous UART output callback. Collect the byte and return before calling any export again. All numeric arguments and results are unsigned 32-bit values. Use `>>> 0` to display unsigned Wasm results in JavaScript.
+
+- `ram_ptr()` returns the offset in exported `memory` of 32 MiB of initially zeroed RAM. Copy each ELF load segment to `ram_ptr() + p_paddr - 0x40000000` after checking its bounds.
+- `boot(entry)` resets the processor and devices, preserves RAM and starts at EL1h with interrupts masked.
+- `step(budget)` runs up to the smaller of the budget and 1,000,000 instructions. It returns 0 when runnable, 1 while waiting for input, 2 at PSCI power-off, 3 for an unsupported instruction or translation regime and 4 when the EL1h synchronous exception vector cannot be fetched. Stops from 2 upwards persist until boot.
+- `rx(byte)` queues the low byte and returns 1 on success or 0 if the 1,024-byte queue is full.
+- `pc()` is the next address or the offending address on failure. `instruction()` is the last fetched word or zero after a failed fetch. `ticks()` counts delivered timer IRQs. `el()` returns 0 or 1.
+
+The virtual counter runs at 1 MHz and advances by one per instruction attempt. WFI can skip ahead to an enabled, unmasked timer deadline. Queued UART input can also wake WFI when the guest enables the receive interrupt. The PL011 subset supports data, flags and a receive interrupt on SPI 33. The GICv2 subset models this input and physical timer PPI 30. Idle time does not advance the clock.
+
+The MMU walks TTBR0_EL1 on every access with T0SZ 25 and a 4 KiB granule. It supports L1 and L2 blocks, L3 pages, access flags, hierarchical access and execute permissions. There is no translation cache. SIMD, floating point, other translation regimes and general-purpose OS support are outside this subset.
