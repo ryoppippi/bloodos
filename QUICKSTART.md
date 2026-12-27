@@ -1,8 +1,22 @@
 # BloodOS
 
-Open `build/bloodos.html` in a browser and press **Demo**. The kernel, ARM64 CPU and five applications are in that file. You can copy it on its own and use it offline.
+Open `build/bloodos.html` directly and press **Twins**. The page contains an ARM64 CPU, the kernel and five applications. It runs offline.
 
-The guest computes an ASCII Mandelbrot set, connects two processes with a pipe and stops one process for attempting to read kernel memory. Then you have a live shell. Try the following commands.
+## One boot, two futures
+
+Watch the second shell stop halfway through `write world `. BloodOS forks its running CPU and RAM. The first machine finishes typing `RED` and the other types `BLUE`. Wait for the process table, then try this on a fresh boot.
+
+1. Type `nest 3`, then `cat world`. You should see `| RED`.
+2. Press **Ctrl+Z** or tap **^Z**. Type `nest 4`, then `cat world`. You should see `| BLUE`.
+3. Type `halt` to shut down just this copy. Run `ps` in the outer shell and `nest 3` to revisit the survivor.
+
+The `|` prefix marks the inner prompt. Detached machines stay frozen in RAM. `halt` or Ctrl+D on an empty line shuts down the foreground OS. **Save RAM** saves the outer shell's files only. Rebooting discards both inner boards.
+
+To choose your own ending, reboot and type `nest`. At the inner prompt type `echo hello ` with a trailing space and press **Ctrl+Z** before Enter. Type `fork 3`, then `nest 3`. Finish the command, detach again and type `nest 4` to finish it a second way.
+
+## Other experiments
+
+Press **Demo** on a fresh boot to draw the Mandelbrot set, connect two processes with a pipe and stop a process for attempting to read kernel memory. Then try these commands.
 
 ```text
 echo some words | upper > note
@@ -39,6 +53,7 @@ Other seeds are `city`, `acorn`, `pulsar` and `empty`. To stamp a glider at colu
 Run these from the extracted directory with Node.js 24. No npm install is needed. If Blood 0.0.24 is also on PATH you can replace `node cli/main.mjs` with `blood run --` in these examples. Run `blood run -- web` to print the path to the bundled page.
 
 ```sh
+node cli/main.mjs twins --wasm
 node cli/main.mjs shell --wasm build/mandelbrot.elf
 printf 'hello\n' | node cli/main.mjs run --wasm --allow Input,Output build/upper.elf
 ```

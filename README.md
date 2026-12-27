@@ -1,14 +1,18 @@
 # BloodOS
 
-A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). Boot the **same kernel ELF** in QEMU or in a browser. Two import-free Wasm modules compiled from Blood provide the [AArch64 board](machine/) and [console](frontend/src). The shell, scheduler, page tables, pipes and applications all run inside the guest.
+**Fork an operating system before it finishes typing.**
 
 ```sh
-nix run . -- demo
+nix run . -- twins
 ```
 
-This runs an ARM64 Mandelbrot program, pipes text between processes, faults a disposable process and checks the free page count. It boots both machines and compares every serial byte through shutdown. The browser's **Demo** button runs the same commands and leaves the shell open.
+BloodOS boots another copy of itself, types `write world ` and stops before pressing Enter. The outer kernel forks the running machine. One copy finishes the line with `RED` and the other with `BLUE`. Both shells are yours.
 
-![BloodOS drawing the Mandelbrot set, running a pipeline and surviving a denied kernel read](docs/demo.png)
+![The nested BloodOS prompt splits in two. PID 3 reads RED, PID 4 reads BLUE and both still share seven of nine RAM blocks.](docs/twins.png)
+
+On a fresh boot, type `nest 3` and then `cat world`. Press **Ctrl+Z** to return to the outer shell. Type `nest 4` and `cat world` to read the other file. Now try `fault` or `halt` inside one copy. The other keeps its files. The `|` prefix marks an inner console.
+
+BloodOS is a small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). The same outer kernel ELF boots in QEMU and on a [Blood CPU](machine/) compiled to Wasm. Inside the guest, the kernel schedules an ARM64 build of that CPU as a user process. It can suspend the CPU, duplicate its registers and share its RAM until either process writes. [How the fork works](docs/design.md#forking-a-running-os)
 
 ## Boot it
 
@@ -16,6 +20,8 @@ From a checkout on an Apple silicon Mac or on ARM64 or x86-64 Linux, choose a co
 
 | Command | Result |
 | --- | --- |
+| `nix run . -- twins` | Fork a running BloodOS inside QEMU |
+| `nix run . -- twins --wasm` | Try the same fork on the Wasm board in this terminal |
 | `nix run .` | Start a fresh QEMU shell in this terminal |
 | `nix run . -- shell --wasm` | Use the WebAssembly CPU in this terminal |
 | `nix run .#web` | Open the self-contained HTML console in the default browser |
@@ -25,6 +31,24 @@ From a checkout on an Apple silicon Mac or on ARM64 or x86-64 Linux, choose a co
 | `nix build .#release` | Build `result/bloodos.html`, `result/bloodos.zip` and `result/SHA256SUMS` |
 
 **No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, five apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.
+
+## Try the fork by hand
+
+Start a fresh shell with `nix run .`, `nix run . -- shell --wasm` or **Reboot**. In the browser, **Twins** sends the same `twins` command as the launcher. Opening `bloodos.html#twins` runs it once on first boot. To choose your own words, follow these steps instead.
+
+1. Type `write flag OUTER`, then `nest`. Wait for the second boot and the `| blood>` prompt.
+2. Type `write flag ` including the trailing space. Leave the line unfinished and press **Ctrl+Z** or tap **^Z**.
+3. Type `fork 3` and `ps`. Both boards share all nine 2 MiB blocks.
+4. Type `nest 3`. Finish the waiting line with `RED` and press Enter. Read it with `cat flag`. Detach again.
+5. Type `nest 4`. Finish the same waiting line with `BLUE`. Read it and detach.
+6. Run `ps`, then `cat flag`. The boards now share seven blocks. The outer file still says `OUTER`.
+7. Run `kill 3`, then `nest 4` and `cat flag`. Blue survives. Type `halt` to return to the outer shell, then `mem` to see the 50 free pages again.
+
+Use the PIDs printed by the shell if you have already run other commands. A board freezes while detached. You can have two inner boards at one level. **Save RAM** exports the outer directory only. Rebooting loses both inner machines.
+
+For a shorter tour, run `nix run . -- demo`. An ARM64 app draws the Mandelbrot set, two processes exchange text through a pipe and the kernel stops a process that tries to read privileged memory. The launcher compares every serial byte from QEMU and Wasm through shutdown. **Demo** in the browser runs the commands and leaves the shell open.
+
+![An ARM64 Mandelbrot application followed by a pipeline and a denied kernel read](docs/demo.png)
 
 ## Can a failed write delete a file?
 
@@ -122,6 +146,7 @@ Use `nix develop` or the supplied direnv configuration. The shell seeds a per-us
 From the repository root, `blood run` builds the guest and opens its shell. The [host program](tools/main.blood) also accepts commands after `--`. [Just](justfile) passes its recipes directly to Blood.
 
 ```sh
+blood run -- twins
 blood run -- demo
 blood run -- witness
 blood run -- build
