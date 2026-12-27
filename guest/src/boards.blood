@@ -2,7 +2,7 @@ namespace kernel.user
 
 priv fn board_error(pid: u64) -> bool needs { Syscall } {
     if pid == kernel.abi.NO_BOARD { write("No further board in this image.\n") }
-    else if pid == kernel.abi.BAD_BOARD { write("No such suspended board. Try ps.\n") }
+    else if pid == kernel.abi.BAD_BOARD { write("No such board. Try ps.\n") }
     else if pid == kernel.abi.TWO_BOARDS { write("Two boards. Use nest PID or kill PID.\n") }
     else if pid == 0 { write("No free process slot.\n") }
     else { return false }
@@ -23,6 +23,17 @@ priv fn copy_board(source: u64) -> u64 needs { Syscall } {
 priv fn fork(text: [u8]) needs { Syscall } {
     let .Some(source) = decimal(text) else { write("Usage: fork PID\n"); return }
     let _ = copy_board(source)
+}
+
+priv fn background(text: [u8]) needs { Syscall } {
+    let .Some(target) = decimal(text) else { write("Usage: bg PID\n"); return }
+    let pid = Syscall.call(kernel.abi.RUN_BOARD, target, 0)
+    if board_error(pid) { return }
+    write("Board PID ")
+    number(pid)
+    write(" runs in the background. Return with nest ")
+    number(pid)
+    write(".\n")
 }
 
 priv fn type_keys(pid: u64, keys: [u8]) -> bool needs { Syscall } {

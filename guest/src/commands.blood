@@ -13,14 +13,14 @@ priv fn show_tasks() needs { Syscall } {
         if kind == kernel.abi.ECHO { write("  echo    ") }
         if kind == kernel.abi.BOARD { write("  board   ") }
         if kind == kernel.abi.PRIMES { write("  primes  ") }
-        if Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.BLOCKED) == 1 {
-            write("wait   ")
-        } else { write("ready  ") }
+        let blocked = Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.BLOCKED)
+        if blocked == 2 { write("done   ") } else if blocked == 1 { write("wait   ") } else { write("ready  ") }
         number(Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.SLICES))
         if kind == kernel.abi.BOARD {
             write("    ")
             number(Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.SHARED))
             write("/9 shared")
+            if Syscall.call(kernel.abi.PROCESS, slot, kernel.abi.LIVE) == 1 { write(", live") }
         }
         if kind == kernel.abi.PRIMES {
             write("       ")
@@ -178,13 +178,15 @@ priv fn command(line: [u8], mut keyboard: Keyboard) -> bool needs { Syscall } {
     if same(line, "twins") { twins(); return true }
     if same(name, "nest") { nest(mut keyboard, args); return true }
     if same(name, "fork") { fork(args); return true }
+    if same(name, "bg") { background(args); return true }
     if same(line, "help") {
         write("Up / Down    recall a command\n")
         write("ps           list tasks\n")
         write("app          run the loaded ELF\n")
         write("twins        fork a running OS\n")
         write("nest [PID]   boot or resume a board\n")
-        write("fork PID     copy a suspended board\n")
+        write("fork PID     copy a detached board\n")
+        write("bg PID       let a detached board run\n")
         write("upper lower  change ASCII case\n")
         write("wc [-l|-w|-c] count lines, words, bytes\n")
         write("| < > >>     pipe, read, save, append\n")

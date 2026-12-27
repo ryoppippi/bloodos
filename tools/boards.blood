@@ -93,7 +93,7 @@ priv fn test_machine() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fail
     build_probes()?
     let args = timed_qemu(["build/exceptions.elf"])?
     record_qemu("build/exceptions.log", capture(".", args)?)?
-    run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs", "test/life.mjs", "test/nest.mjs"])?
+    run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs", "test/life.mjs", "test/nest.mjs", "test/background.mjs"])?
 }
 
 priv struct BrowserSuite { project: str, launcher: str, engine: str, mode: str }

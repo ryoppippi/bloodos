@@ -62,7 +62,7 @@ priv fn check_engine(engine: str) -> Vec<str> needs { std.sys.Process, std.sys.S
         std.sys.Stdio.eprintln(result.stderr)
         fail Problem { message: "Blood model check failed on $engine" }
     }
-    let names = try { verdicts(result.stdout, engine, 12)? } catch {
+    let names = try { verdicts(result.stdout, engine, 13)? } catch {
         problem => {
             std.sys.Stdio.eprintln(result.stdout)
             fail problem

@@ -33,10 +33,8 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
         }
         if op == kernel.abi.SPAWN && arg == kernel.abi.BOARD { return board_start(mut state, extra) }
         if op == kernel.abi.FORK_BOARD { return fork_board(mut state, arg) }
-        if op == kernel.abi.CONNECT {
-            if !connect(mut state, arg, extra) { return 2 }
-            return 0
-        }
+        if op == kernel.abi.RUN_BOARD { return run_board(mut state, arg) }
+        if op == kernel.abi.CONNECT { return attach(mut state, arg, extra) }
         if op == kernel.abi.BOOT_FLAGS { return session.boot.flags }
         if op == kernel.abi.EXEC { return execute(mut state, mut session, arg, extra) }
         if op == kernel.abi.OUTPUT {
@@ -78,6 +76,14 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
     0
 }
 
+priv fn stop(mut state: System, mut job: Job, slot: u64, status: u64) -> bool {
+    if state.tasks[slot].live {
+        state.tasks[slot].wait = .Exited(status)
+        return true
+    }
+    finish(mut state, mut job, slot, status)
+}
+
 priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs { Cpu, Clock, Mmio, Mmu, BootSource } {
     let cursor = 0u64
     while true {
@@ -114,7 +120,7 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                         copy_on_write(mut state, slot, esr, Cpu.fault_address()) { continue }
                     let status = if stage || state.tasks[slot].kind == kernel.abi.BOARD { kernel.abi.FAULTED }
                         else if denied(esr, Cpu.fault_address()) { 1u64 } else { 0u64 }
-                    if !finish(mut state, mut session.job, slot, status) { return false }
+                    if !stop(mut state, mut session.job, slot, status) { return false }
                     break
                 }
                 .Call => {
@@ -129,10 +135,10 @@ priv fn run(mut state: System, mut session: Session, ticks: u64) -> bool needs {
                         }
                         let status = if stage { code & 255 } else { 0u64 }
                         if state.tasks[slot].kind == kernel.abi.BOARD {
-                            if code >= 256 && code < 512 { session.unread = code - 256 }
+                            if code >= 256 && code < 512 { if !state.tasks[slot].live { session.unread = code - 256 } }
                             else if code != 0 { status = kernel.abi.FAULTED }
                         }
-                        if !finish(mut state, mut session.job, slot, status) { return false }
+                        if !stop(mut state, mut session.job, slot, status) { return false }
                         break
                     }
                     let result = syscall(mut state, mut session, slot)

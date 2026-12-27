@@ -30,7 +30,7 @@ test('fork copies an unfinished command, both sides can write and either can out
     faults = Array.from(writes, match => (Number(match[1]) - 0x42000000) >>> 21).sort()
   })
   assert.deepEqual(faults, [0, 0, 2, 2])
-  assert.match(out, /No such suspended board/)
+  assert.match(out, /No such board/)
   assert.equal(out.match(/Two boards\./g)?.length, 2)
   assert.equal(out.match(/\| Hello from Blood!/g)?.length, 1)
   assert.match(out, /Forked board 3 as PID 4\. 18 MiB shared until written\./)

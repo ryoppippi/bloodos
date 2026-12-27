@@ -1,0 +1,35 @@
+namespace kernel
+
+priv struct Log {
+    data: [u8; 1024] = [0; 1024]
+    size: u64 = 0
+    dropped: bool = false
+}
+
+// Keep the newest bytes. Make room by dropping the oldest line, or half of a line that fills the log alone.
+priv fn retain(mut data: [u8], size: u64, byte: u8) -> u64 {
+    let used = size
+    if used == data.len() {
+        let cut = used / 2
+        for i in 0..used {
+            if data[i] == '\n' { cut = i + 1; break }
+        }
+        for i in cut..used { data[i - cut] = data[i] }
+        used -= cut
+    }
+    data[used] = byte
+    used + 1
+}
+
+priv fn record(mut log: Log, byte: u8) {
+    let size = retain(mut log.data, log.size, byte)
+    if size <= log.size { log.dropped = true }
+    log.size = size
+}
+
+priv fn replay(mut log: Log) needs { Mmio } {
+    if log.dropped { write("| [earlier output dropped]\n") }
+    write(log.data[..log.size])
+    log.size = 0
+    log.dropped = false
+}

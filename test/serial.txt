@@ -8,7 +8,8 @@ ps           list tasks
 app          run the loaded ELF
 twins        fork a running OS
 nest [PID]   boot or resume a board
-fork PID     copy a suspended board
+fork PID     copy a detached board
+bg PID       let a detached board run
 upper lower  change ASCII case
 wc [-l|-w|-c] count lines, words, bytes
 | < > >>     pipe, read, save, append

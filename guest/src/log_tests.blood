@@ -1,0 +1,59 @@
+namespace kernel
+
+test "an attached terminal receives a background board's lines exactly once" {
+    let state = System {}
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert run_board(mut state, 2) == kernel.abi.BAD_BOARD
+    assert claim(mut state, kernel.abi.BOARD) == 3
+    assert run_board(mut state, 3) == kernel.abi.BAD_BOARD
+    state.tasks[2].wait = .Console
+    assert run_board(mut state, 3) == 3
+    assert state.tasks[2].live && state.tasks[2].wait is .Ready
+    assert state.tasks[2].context.x[0] == kernel.abi.ATTACH
+    assert run_board(mut state, 3) == 3
+    assert !connect(mut state, 3, 65)
+    assert !request_key(mut state, 2, 0)
+    assert connect(mut state, 3, kernel.abi.ATTACH)
+    assert !state.tasks[2].live && state.tasks[2].context.x[0] == kernel.abi.ATTACH
+    assert state.tasks[0].wait is .Child(3)
+    assert run_board(mut state, 3) == kernel.abi.BAD_BOARD
+}
+
+test "attaching to an idle background board does not repeat its prompt" {
+    let state = System {}
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.BOARD) == 2
+    state.tasks[1].wait = .Console
+    assert run_board(mut state, 2) == 2
+    state.tasks[1].wait = .Console
+    assert connect(mut state, 2, kernel.abi.ATTACH)
+    assert state.tasks[1].wait is .Ready && state.tasks[1].context.x[0] == kernel.abi.EOF
+}
+
+test "a full log reports what it dropped" {
+    let log = Log {}
+    for _ in 0..1023u64 { record(mut log, 'a') }
+    record(mut log, '\n')
+    assert log.size == 1024 && !log.dropped
+    record(mut log, 'b')
+    assert log.size == 1 && log.dropped && log.data[0] == 'b'
+}
+
+test "a stopped background board keeps its slot until its status is read" {
+    let state = System {}
+    let job = Job {}
+    assert claim(mut state, kernel.abi.SHELL) == 1
+    assert claim(mut state, kernel.abi.ECHO) == 2
+    assert claim(mut state, kernel.abi.BOARD) == 3
+    state.tasks[2].wait = .Console
+    assert run_board(mut state, 3) == 3
+    assert stop(mut state, mut job, 2, kernel.abi.FAULTED)
+    assert exited_board(state, 3) is .Some(status) && status == kernel.abi.FAULTED
+    assert inspect(state, 2, kernel.abi.BLOCKED) == 2 && inspect(state, 2, kernel.abi.PID) == 3
+    assert run_board(mut state, 3) == kernel.abi.BAD_BOARD
+    assert !connect(mut state, 3, kernel.abi.ATTACH)
+    assert choose(state, 2) is .Some(0)
+    assert kill(mut state, 1, 3)
+    assert free_pages(state.frames) == 50
+}
