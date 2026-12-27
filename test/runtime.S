@@ -8,7 +8,12 @@ _start:
     bl memset
     b done
 copy:
+    cmp x3, #2
+    b.eq move
     bl memcpy
+    b done
+move:
+    bl memmove
 done:
     str x0, [x19, #32]
     ldr w0, =0x84000008

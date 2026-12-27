@@ -254,5 +254,19 @@ test('the freestanding memory routines return their destination and touch only t
         assert.deepEqual(source, pattern)
       }
     }
+    for (const [from, to] of [[0, 0], [0, 1], [1, 0], [0, 8], [8, 0], [0, 16], [16, 0]]) {
+      pattern.copy(source)
+      const moved = Buffer.from(pattern)
+      moved.copyWithin(to, from, from + size)
+      const start = base + 0x2000 + to
+      for (const [i, value] of [start, base + 0x2000 + from, size, 2].entries()) {
+        args.writeBigUInt64LE(BigInt(value), 8 * i)
+      }
+      cpu.boot(0x40080000)
+      assert.equal(cpu.step(50000), 2)
+      assert.equal(args.readBigUInt64LE(32), BigInt(start))
+      assert.deepEqual(source, moved)
+    }
+    pattern.copy(source)
   }
 })

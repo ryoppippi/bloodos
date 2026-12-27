@@ -20,6 +20,21 @@ memset:
     b.ne 3b
 4:  ret
 
+.section .text.memmove, "ax"
+.global memmove
+memmove:
+    sub x3, x0, x1
+    cmp x3, x2
+    b.hs memcpy
+    cbz x3, 2f
+    add x3, x0, x2
+    add x4, x1, x2
+1:  ldrb w5, [x4, #-1]!
+    strb w5, [x3, #-1]!
+    cmp x3, x0
+    b.hi 1b
+2:  ret
+
 .section .text.memcpy, "ax"
 .global memcpy
 memcpy:
