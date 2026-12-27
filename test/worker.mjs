@@ -33,7 +33,7 @@ test('serial input wakes an idle CPU without funding extra execution while busy'
   }
 
   const cap = 10_000_000
-  send({ type: 'boot', cap, queueLimit: 4096 })
+  send({ type: 'boot', cap })
   tick()
   assert.equal(scheduled, undefined)
   instructions = 0

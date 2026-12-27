@@ -360,7 +360,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var output = [];
   var timer = null;
   var cap = 0;
-  var queueLimit = 0;
   var credit = 0;
   var last = 0;
   var lastBusy = -Infinity;
@@ -391,7 +390,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     if (!force && state === lastState && now - lastPost < POST_MS) return;
     lastPost = now;
     lastState = state;
-    var status = { type: 'status', state: state, message: message, queued: queue.length, rx: received, tx: sent, sample: false };
+    var status = { type: 'status', state: state, message: message, rx: received, tx: sent, sample: false };
     try {
       status.opcode = machine.instruction();
       status.ticks = machine.ticks();
@@ -503,7 +502,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     var data = event.data;
     if (data.type === 'boot') {
       cap = data.cap;
-      queueLimit = data.queueLimit;
       try {
         if (typeof createMachine !== 'function') throw new Error('This build does not include the virtual machine.');
         machine = createMachine(data.machine, data.kernel, transmit);
@@ -517,10 +515,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     if (stopped || !machine) return;
     if (data.type === 'input') {
       var bytes = data.bytes;
-      if (queue.length + bytes.length > queueLimit) {
-        postMessage({ type: 'refused' });
-        return;
-      }
       for (var i = 0; i < bytes.length; i++) queue.push(bytes[i]);
       if (paused) report(true);
       else resume();
@@ -551,7 +545,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var SCROLLBACK = 2000;
   var LINE_LIMIT = 512;
   var PROMPT = 'blood> ';
-  var SENTINEL = '    ';
 
   function $(id) { return document.getElementById(id); }
 
@@ -576,6 +569,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var state = 'booting';
   var faultMessage = '';
   var paused = false;
+  var submitted = 0;
   var queued = 0;
 
   var lines = [];
@@ -805,11 +799,8 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   function onMessage(data) {
     if (data.type === 'tx') {
       receive(data.bytes);
-    } else if (data.type === 'refused') {
-      resetKeyboard();
-      notify('Input buffer full. That input was not sent.');
     } else if (data.type === 'status') {
-      queued = data.queued;
+      queued = submitted - data.rx;
       showTelemetry(data);
       if (data.state === 'fault') {
         setFault(data.pc === undefined ? data.message : data.message + ' PC ' + hex(data.pc) + ', opcode ' + hex(data.opcode) + '.');
@@ -839,7 +830,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     worker = null;
     state = 'booting';
     paused = false;
-    queued = 0;
+    submitted = queued = 0;
     resetKeyboard();
     escape = 0;
     samples = [];
@@ -867,7 +858,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
         next.terminate();
         setFault(event.message || 'The machine worker could not start.');
       };
-      next.postMessage({ type: 'boot', machine: images.machine, kernel: images.kernel, cap: SPEED_CAP, queueLimit: INPUT_LIMIT });
+      next.postMessage({ type: 'boot', machine: images.machine, kernel: images.kernel, cap: SPEED_CAP });
     } catch (error) {
       setFault('This browser could not start the machine worker. ' + error.message);
     }
@@ -907,25 +898,26 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
 
   function tooLong(length) {
     if (length <= INPUT_LIMIT) return false;
-    notify('Too long to send. The limit is ' + whole.format(INPUT_LIMIT) + ' characters.');
+    notify('Input buffer full. That input was not sent.');
     return true;
   }
 
   function send(bytes) {
-    if (!bytes.length) return;
+    if (!bytes.length) return true;
     if (stopped() || !worker) {
       notify('The machine is stopped. Reboot to type again.');
-      return;
+      return false;
     }
-    if (tooLong(bytes.length)) {
-      resetKeyboard();
-      return;
-    }
+    // Reserve before posting. A delayed worker refusal could undo newer edits.
+    if (tooLong(queued + bytes.length)) return false;
+    submitted += bytes.length;
+    queued += bytes.length;
     jumpToLatest();
     worker.postMessage({ type: 'input', bytes: bytes });
+    return true;
   }
 
-  function encode(text) {
+  function encode(text, silent) {
     var bytes = [];
     var skipped = 0;
     var plain = text.replace(/\r\n|\n/g, '\r').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\t\u00a0]/g, ' ');
@@ -934,23 +926,26 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       if (code === 13 || (code >= 32 && code <= 126)) bytes.push(code);
       else skipped++;
     }
-    if (skipped) notify('Skipped input that is not printable ASCII.');
+    if (skipped && !silent) notify('Skipped input that is not printable ASCII.');
     return bytes;
   }
 
   function command(name) {
     // Let the guest clear its own line, even after overflow or rejected input.
-    send([21].concat(encode(name), 13));
-    resetKeyboard();
+    if (send([21].concat(encode(name), 13))) resetKeyboard();
   }
 
-  var shadow = encode(SENTINEL);
+  var accepted = '';
   var composing = false;
 
   function resetKeyboard(tail) {
-    kbd.value = SENTINEL + (tail || '');
-    shadow = encode(kbd.value);
-    kbd.setSelectionRange(kbd.value.length, kbd.value.length);
+    accepted = tail || '';
+    restoreKeyboard();
+  }
+
+  function restoreKeyboard() {
+    kbd.value = accepted;
+    kbd.setSelectionRange(accepted.length, accepted.length);
   }
 
   function focusKeyboard() {
@@ -962,22 +957,26 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   // Some mobile keyboards expose edits only through changes to the field.
   function syncKeyboard() {
     if (composing) return;
-    var value = encode(kbd.value);
-    var same = 0;
-    while (same < shadow.length && same < value.length && shadow[same] === value[same]) same++;
-    var bytes = [];
-    for (var i = same; i < shadow.length; i++) bytes.push(127);
-    shadow = value;
-    send(bytes.concat(value.slice(same)));
-
-    // Keep the raw suffix so Backspace can remove skipped characters without
-    // sending a deletion for an earlier accepted byte.
-    var end = kbd.value.lastIndexOf('\n');
-    if (end >= 0 || kbd.value.length > SENTINEL.length + INPUT_LIMIT) {
-      resetKeyboard(kbd.value.slice(end + 1).slice(-INPUT_LIMIT));
-    } else if (kbd.value.length < SENTINEL.length) {
-      resetKeyboard();
+    var text = kbd.value;
+    if (tooLong(text.length)) {
+      restoreKeyboard();
+      return;
     }
+    var previous = encode(accepted, true);
+    var value = encode(text);
+    var same = 0;
+    while (same < previous.length && same < value.length && previous[same] === value[same]) same++;
+    var bytes = [];
+    for (var i = same; i < previous.length; i++) bytes.push(127);
+    if (!send(bytes.concat(value.slice(same)))) {
+      restoreKeyboard();
+      return;
+    }
+
+    // Keep ignored characters until the user deletes them or submits the line.
+    var end = text.lastIndexOf('\n');
+    if (end >= 0) resetKeyboard(text.slice(end + 1));
+    else accepted = text;
   }
   kbd.addEventListener('input', syncKeyboard);
   kbd.addEventListener('compositionstart', function () { composing = true; });
@@ -990,15 +989,13 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     if (event.ctrlKey) {
       if (event.key === 'd' || event.key === 'u' || (event.key === 'c' && getSelection().isCollapsed)) {
         event.preventDefault();
-        send([event.key.charCodeAt(0) & 31]);
-        resetKeyboard();
+        if (send([event.key.charCodeAt(0) & 31]) && event.key !== 'd') resetKeyboard();
       }
       return;
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      send([13]);
-      resetKeyboard();
+      if (send([13])) resetKeyboard();
     } else if (/^(Arrow|Home|End|Page|Delete)/.test(event.key)) {
       event.preventDefault();
       if (event.key === 'PageUp') scroll.scrollTop -= scroll.clientHeight * .9;
