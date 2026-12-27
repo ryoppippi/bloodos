@@ -358,7 +358,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var stopped = false;
   var queue = [];
   var output = [];
-  var timer = 0;
+  var timer = null;
   var cap = 0;
   var queueLimit = 0;
   var credit = 0;
@@ -437,11 +437,11 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   }
 
   function schedule(delay) {
-    clearTimeout(timer);
     timer = setTimeout(run, delay);
   }
 
   function run() {
+    timer = null;
     if (stopped || paused) return;
     var start = performance.now();
     // The ceiling stops a throttled background tab from catching up in one burst.
@@ -492,7 +492,10 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   }
 
   function resume() {
-    credit = Math.max(credit, BUDGET);
+    if (timer !== null) return;
+    last = sampleAt = performance.now();
+    sampleCount = executed;
+    credit = BUDGET;
     schedule(0);
   }
 
@@ -508,7 +511,6 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
         fail(error);
         return;
       }
-      last = sampleAt = performance.now();
       resume();
       return;
     }
@@ -526,10 +528,9 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       paused = data.value;
       if (paused) {
         clearTimeout(timer);
+        timer = null;
         flush();
       } else {
-        last = sampleAt = performance.now();
-        sampleCount = executed;
         resume();
       }
       report(true);
@@ -760,7 +761,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     $('trace').appendChild(bar);
     bars.push(bar);
   }
-  setText($('cap'), '40 samples · capped at ' + SPEED_CAP / 1e6 + ' MIPS');
+  setText($('cap'), '40 samples · target ' + SPEED_CAP / 1e6 + ' MIPS');
 
   function drawTrace() {
     bars.forEach(function (rect, i) {
