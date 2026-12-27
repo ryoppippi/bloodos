@@ -169,6 +169,9 @@
             } "$file"
           '';
           chromeEnv = ''
+            ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
+            ''}
             export PLAYWRIGHT_CORE=${pkgs.playwright-driver}
             export CHROME="''${CHROME:-${
               if pkgs.stdenv.hostPlatform.isDarwin then
