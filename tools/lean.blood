@@ -1,0 +1,87 @@
+namespace bloodos
+
+priv fn allowed_report(line: str) -> bool {
+    let parts = std.text.split(line, "'")
+    if parts.len() != 3 || parts[0] != "" || parts[1] == "" { return false }
+    if parts[2] == " does not depend on any axioms" { return true }
+    let .Ok(rest) = try std.text.strip_prefix(parts[2], " depends on axioms: [") else { return false }
+    let .Ok(axioms) = try std.text.strip_suffix(rest, "]") else { return false }
+    if axioms == "" { return false }
+    for axiom in std.text.split(axioms, ", ") {
+        if axiom != "propext" && axiom != "Classical.choice" && axiom != "Quot.sound" {
+            return false
+        }
+    }
+    true
+}
+
+priv fn check_reports(source: str, output: str) -> u64 fails { Problem } {
+    let expected: u64 = 0
+    for line in std.text.lines(source) {
+        if std.text.starts_with(line, "#print axioms ") { expected += 1 }
+    }
+    let reports = std.text.lines(output)
+    if expected == 0 || reports.len() != expected {
+        fail Problem { message: "Expected ${expected} non-empty axiom reports, received ${reports.len()}" }
+    }
+    for line in reports {
+        if !allowed_report(line) { fail Problem { message: "Unexpected Lean report: $line" } }
+    }
+    expected
+}
+
+priv fn proof_output(project: str, label: str, args: [str]) -> str needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+    let result = capture(project, args)?
+    if !(result.status is .Code(0)) {
+        std.sys.Stdio.eprintln(result.stdout)
+        std.sys.Stdio.eprintln(result.stderr)
+        fail Problem { message: "Proof command failed: $label" }
+    }
+    result.stdout
+}
+
+priv fn conformance(project: str, engine: str) -> Vec<str> needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+    let json = proof_output(project, "Blood conformance on $engine", [
+        "env", "BLOOD_NO_VERDICT_CACHE=1", "blood", "test", "--engine", engine.clone(), "-k", "Lean ", "--json"
+    ])?
+    let names = try { verdicts(json, engine, 4)? } catch {
+        problem => {
+            std.sys.Stdio.eprintln(json)
+            fail problem
+        }
+    }
+    std.sys.Stdio.write_out("$engine passed ${names.len()} Lean conformance tests\n")?
+    names
+}
+
+priv fn prove() needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-lean")?
+    defer std.test.TempDir.close(move temp)?
+    let project = temp.path()
+    run_at("guest", ["cp", "-R", "src", "package.blood", "package.lock", project.clone()])?
+    run_at(project, ["chmod", "u+w", "src"])?
+    let path = "LEAN_PATH=$project"
+    for name in ["Frames", "Loader", "Pipes"] {
+        let source = std.sys.Fs.read_text("proof/${name}.lean")?
+        std.sys.write_text("$project/${name}.lean", source)?
+        let output = proof_output(project, name, [
+            "env", path.clone(), "lean", "-DwarningAsError=true", "-o", "${name}.olean", "${name}.lean"
+        ])?
+        let count = try { check_reports(source, output)? } catch {
+            problem => {
+                std.sys.Stdio.eprintln("$name: $output")
+                fail problem
+            }
+        }
+        std.sys.Stdio.write_out("$name verified ($count axiom reports)\n")?
+    }
+    run(["cp", "proof/Conformance.lean", project.clone()])?
+    let checks = std.sys.Fs.read_text("proof/checks.blood")?
+    let generated = proof_output(project, "Conformance", [
+        "env", path, "lean", "-DwarningAsError=true", "--run", "Conformance.lean"
+    ])?
+    std.sys.write_text("$project/src/lean_tests.blood", "$checks$generated")?
+    let vm = conformance(project, "vm")?
+    let native = conformance(project, "native")?
+    if vm != native { fail Problem { message: "Different Lean checks on vm ($vm) and native ($native)" } }
+}

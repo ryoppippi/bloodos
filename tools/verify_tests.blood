@@ -1,0 +1,50 @@
+namespace bloodos
+
+priv fn sample_report() -> str {
+    r#"{
+        "ok":true,"requested_engine":"vm","picked":2,"executed":2,"passed":2,
+        "skipped":0,"refused":0,"cached":0,"release":false,
+        "choices":[
+            {"name":"kernel.z","observation":{"engine":"vm","stop":"Complete","ran":1,"budget_reached":false}},
+            {"name":"kernel.a","observation":{"engine":"vm","stop":"Complete","ran":1,"budget_reached":false}}
+        ]
+    }"#
+}
+
+test "verdicts return the full sorted names and tolerate unrelated report fields" {
+    let names = verdicts(sample_report(), "vm", 2)?
+    assert names.len() == 2
+    assert names[0] == "kernel.a"
+    assert names[1] == "kernel.z"
+}
+
+test "verdicts reject malformed, truncated and wrong-engine reports" {
+    assert (try verdicts("invalid", "vm", 2)) is .Err(_)
+    assert (try verdicts(r#"{"ok":true,"choices":["#, "vm", 2)) is .Err(_)
+    assert (try verdicts(sample_report(), "native", 2)) is .Err(_)
+    assert (try verdicts(sample_report(), "vm", 11)) is .Err(_)
+}
+
+test "verdicts reject incomplete counts, duplicates and unfinished observations" {
+    for change in [
+        (r#""ok":true"#, r#""ok":false"#),
+        (r#""requested_engine":"vm""#, r#""requested_engine":"native""#),
+        (r#""picked":2"#, r#""picked":1"#),
+        (r#""executed":2"#, r#""executed":1"#),
+        (r#""passed":2"#, r#""passed":1"#),
+        (r#""skipped":0"#, r#""skipped":1"#),
+        (r#""refused":0"#, r#""refused":1"#),
+        (r#""cached":0"#, r#""cached":1"#),
+        ("kernel.a", "kernel.z"),
+        ("choices", "missing_choices"),
+        ("budget_reached", "missing_budget"),
+        (r#""cached":0"#, r#""cached":false"#),
+        (r#""engine":"vm""#, r#""engine":"native""#),
+        ("Complete", "Timeout"),
+        (r#""ran":1"#, r#""ran":0"#),
+        (r#""budget_reached":false"#, r#""budget_reached":true"#)
+    ] {
+        let changed = std.text.replace(sample_report(), change.0, change.1)
+        assert (try verdicts(changed, "vm", 2)) is .Err(_)
+    }
+}

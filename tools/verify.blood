@@ -1,0 +1,147 @@
+namespace bloodos
+
+@derive(std.Json)
+priv struct Observation {
+    engine: str
+    stop: str
+    ran: u64
+    budget_reached: bool
+}
+
+@derive(std.Json)
+priv struct Choice {
+    name: str
+    observation: Observation
+}
+
+@derive(std.Json)
+priv struct Report {
+    ok: bool
+    requested_engine: str
+    picked: u64
+    executed: u64
+    passed: u64
+    skipped: u64
+    refused: u64
+    cached: u64
+    choices: Vec<Choice>
+}
+
+priv fn verdicts(json: str, engine: str, count: u64) -> Vec<str> fails { Problem } {
+    let report: Report = try { std.json.decode<Report>(json)? } catch {
+        bad => fail Problem { message: "Invalid ${engine} report: ${bad}" }
+    }
+    if !report.ok || report.requested_engine != engine ||
+        report.picked != count || report.executed != count || report.passed != count ||
+        report.skipped != 0 || report.refused != 0 || report.cached != 0 ||
+        report.choices.len() != count {
+        fail Problem { message: "Expected ${count} complete, uncached checks on ${engine}" }
+    }
+    let names: Vec<str> = Vec.new()
+    for choice in report.choices {
+        let obs = choice.observation
+        if obs.engine != engine || obs.stop != "Complete" || obs.ran != 1 || obs.budget_reached {
+            fail Problem { message: "Incomplete ${engine} check: ${choice.name}" }
+        }
+        names.push(choice.name.clone())
+    }
+    names.sort()
+    for i in 1..names.len() {
+        if names[i] == names[i - 1] { fail Problem { message: "Duplicate ${engine} check: ${names[i]}" } }
+    }
+    names
+}
+
+priv fn check_engine(engine: str) -> Vec<str> needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+    let result = capture("guest", [
+        "env", "BLOOD_NO_VERDICT_CACHE=1", "blood", "test", "--engine", engine.clone(),
+        "--tag", "verify", "--timeout", "180", "--json"
+    ])?
+    if !(result.status is .Code(0)) {
+        std.sys.Stdio.eprintln(result.stdout)
+        std.sys.Stdio.eprintln(result.stderr)
+        fail Problem { message: "Blood model check failed on $engine" }
+    }
+    let names = try { verdicts(result.stdout, engine, 11)? } catch {
+        problem => {
+            std.sys.Stdio.eprintln(result.stdout)
+            fail problem
+        }
+    }
+    std.sys.Stdio.write_out("$engine passed ${names.len()} model checks\n")?
+    names
+}
+
+priv fn expect_rejection(project: str, diagnostic: str, args: [str]) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+    let result = capture(project, args)?
+    if result.status is .Code(0) ||
+        !(std.text.contains(result.stdout, diagnostic) || std.text.contains(result.stderr, diagnostic)) {
+        std.sys.Stdio.eprintln(result.stdout)
+        std.sys.Stdio.eprintln(result.stderr)
+        fail Problem { message: "Expected Blood to reject the example with '$diagnostic'" }
+    }
+}
+
+priv fn reject_kernel(project: str, reason: str, source: str) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, Problem } {
+    std.sys.write_text("$project/src/rejected.blood", "namespace kernel\n\n$source\n")?
+    expect_rejection(project, "rejected $reason:", ["blood", "check"])?
+    std.sys.Stdio.write_out("Rejected $reason as expected\n")?
+}
+
+priv fn kernel_contracts() needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-kernel")?
+    defer std.test.TempDir.close(move temp)?
+    let project = temp.path()
+    run_at("guest", ["cp", "-R", "src", "package.blood", "package.lock", "blood-lint.json", project.clone()])?
+    run_at(project, ["chmod", "u+w", "src"])?
+    run_at(project, ["blood", "check"])?
+    reject_kernel(project, "service_wiring", "priv fn unmarked_io() { put(65) }")?
+    reject_kernel(project, "use_after_move", r#"priv fn free_twice(mut frames: Frames, move space: Space) {
+    release(mut frames, move space)
+    release(mut frames, move space)
+}"#)?
+    reject_kernel(project, "service_wiring", "priv fn change_cpu() needs { Clock } { Cpu.stop_timer() }")?
+}
+
+priv fn write_app(project: str, effect: str, statement: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text("$project/src/main.blood",
+        "namespace kernel.app\npub fn app() -> u8 needs { $effect } { $statement; 0 }\n")?
+}
+
+priv fn sdk_contracts() needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-sdk")?
+    defer std.test.TempDir.close(move temp)?
+    let project = temp.path()
+    std.sys.Fs.create_dir("$project/src")?
+    run_at("sdk", ["cp", "package.blood", project.clone()])?
+    let api = std.sys.Fs.read_text("sdk/api.blood")?
+    std.sys.write_text("$project/src/api.blood", api)?
+    for example in [
+        ("Output", "let _ = read_byte()"),
+        ("Input", "let _ = print(\"no\")"),
+        ("Output", "let _ = uptime_ms()"),
+        ("Clock", "yield_now()")
+    ] {
+        write_app(project, example.0, example.1)?
+        expect_rejection(project, "rejected service_wiring", ["blood", "check"])?
+        std.sys.Stdio.write_out("Rejected ${example.1} with ${example.0} alone\n")?
+    }
+    write_app(project, "Input", "let _ = read_byte()")?
+    std.sys.write_text("$project/src/api.blood", std.text.replace(api, "\"app_read\"", "\"user_call\""))?
+    expect_rejection(project, "ffi.symbols does not admit C symbol user_call", [
+        "blood", "build", "kernel.app.start", "--target", "linux-arm64", "--emit", "ir", "-o", "app-ir"
+    ])?
+    std.sys.Stdio.write_out("Rejected unlisted FFI symbol\n")?
+}
+
+priv fn verify_models() needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
+    let vm = check_engine("vm")?
+    for name in vm {
+        let label = std.text.strip_prefix(name, "kernel.") ?? name
+        std.sys.Stdio.write_out("$label\n")?
+    }
+    let native = check_engine("native")?
+    if vm != native { fail Problem { message: "Different model checks on vm ($vm) and native ($native)" } }
+    kernel_contracts()?
+    sdk_contracts()?
+}

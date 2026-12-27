@@ -1,0 +1,30 @@
+namespace bloodos
+
+test "Lean accepts only the standard axioms and axiom-free reports" {
+    assert allowed_report("'Frames.lowest_free' does not depend on any axioms")
+    assert allowed_report("'example' depends on axioms: [propext]")
+    assert allowed_report("'example' depends on axioms: [Classical.choice, Quot.sound, propext]")
+    for invalid in [
+        "'' does not depend on any axioms",
+        "warning: 'example' does not depend on any axioms",
+        "'example' depends on axioms: []",
+        "'example' depends on axioms: [propext, sorryAx]",
+        "'example' depends on axioms: [Quot.sound.extra]",
+        "'example' depends on axioms: [Classical.choice,propext]",
+        "'example' depends on axioms: [propext, ]",
+        "'example' depends on axioms: [propext] trailing"
+    ] {
+        assert !allowed_report(invalid)
+    }
+}
+
+test "Lean requires one valid report per directive and at least one directive" {
+    let source = "-- #print axioms ignored\n#print axioms a\n#print axioms b\n"
+    let one = "'a' does not depend on any axioms\n"
+    let two = "${one}'b' depends on axioms: [Quot.sound]\n"
+    assert (try check_reports(source, two)) is .Ok(2)
+    assert (try check_reports("", "")) is .Err(_)
+    assert (try check_reports(source, one)) is .Err(_)
+    assert (try check_reports(source, "$two$one")) is .Err(_)
+    assert (try check_reports(source, "${one}warning\n")) is .Err(_)
+}
