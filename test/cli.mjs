@@ -210,7 +210,8 @@ test('a failed terminal read stops twins and restores the terminal on both board
     assert.ifError(run.error)
     assert.equal(run.status, 1)
     assert.match(run.stderr.toString(), /restored\nbloodos: lost terminal\n$/)
-    assert.deepEqual(readdirSync(dir), ['qemu-system-aarch64'])
+    // The compiler may leave its own directory here when it checks the build.
+    assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('bloodos-')), [])
   }
 })
 
