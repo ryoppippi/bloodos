@@ -12,7 +12,7 @@ This runs an ARM64 Mandelbrot program, pipes text between processes, faults a di
 
 ## Boot it
 
-From a checkout on an Apple silicon Mac with Nix flakes enabled, choose a command. The first build downloads the pinned toolchain.
+From a checkout on an Apple silicon Mac or on ARM64 or x86-64 Linux, choose a command. Enable Nix flakes first. The first build downloads the pinned toolchain.
 
 | Command | Result |
 | --- | --- |
@@ -96,6 +96,6 @@ nix run .#test-lab
 nix build .#proof --no-link     # optional Lean arithmetic proofs
 ```
 
-The browser checks use separate headless profiles. On macOS they look for Google Chrome in Applications. Set `CHROME` to override the executable. Apple silicon macOS is the tested host. Linux ARM64 and x86-64 flake outputs are evaluated separately.
+The browser checks use separate headless profiles. On macOS they look for Google Chrome in Applications. Set `CHROME` to override the executable. The [release checks](docs/release.md) cover Apple silicon macOS and both Linux builds, including an emulated x86-64 run.
 
-Use `nix develop` or the supplied direnv configuration to work from source. Run `./run.sh` to build and boot the kernel directly, or `./build-web.sh` for a local `build/bloodos.html`. See [kernel design](docs/design.md), [the browser CPU](machine/README.md) and [release checks](docs/release.md).
+Use `nix develop` or the supplied direnv configuration to work from source. Run `./run.sh` to build and boot the kernel directly, or `./build-web.sh` for a local `build/bloodos.html`. See [kernel design](docs/design.md) and [the browser CPU](machine/README.md).

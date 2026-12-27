@@ -12,13 +12,19 @@ nix build .#release
 nix build .#release --rebuild --no-link
 ```
 
-- `flake check` runs guest, compiler, model, CPU, differential, CLI and unpacked archive checks for the host system.
+- `flake check` runs guest, compiler, model, CPU, differential, CLI and unpacked archive checks for the host system. The CLI tests include interrupting an active build or QEMU session and repeatedly reusing all eight files after a refused append.
 - `verify` reruns the Blood models on both engines without using previous verdicts. See [what each proof covers](verification.md).
 - `demo` compares the complete serial transcripts, including the final `PASS`. A successful run prints the guest transcript on stdout and the number of matching bytes on stderr.
-- The Chrome checks use fresh profiles. One blocks network access and opens the generated file. The other tests the loopback bridge and lab, including an actual compiler rejection followed by a successful ARM64 build. On macOS the default browser binary is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Set `CHROME` to use another installation.
+- The Chrome checks use fresh profiles. One blocks network access and opens the generated file. The other tests the loopback bridge and lab, including an actual compiler rejection followed by a successful ARM64 build. It runs the downloaded ELF in QEMU and takes a [file from the browser to QEMU and back](snapshots.md#from-the-browser-to-qemu-and-back). On macOS the default browser binary is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Linux uses pinned Chromium and a font configuration for headless machines. Set `CHROME` to use another installation.
 - `--rebuild` asks Nix to repeat the packaging derivation and compare it with the stored output. For a wider reproducibility check rebuild `.#image` and `.#web` as well. `.#samples` links independently compiled example ELFs. Rebuilding just that collection rechecks its links.
 
-For Linux evaluation from a Mac run `nix flake check --all-systems --no-build`. Evaluation only checks the expressions. Run the host checks on each architecture before claiming runtime support there. `nix build .#proof --no-link` runs the optional Lean checks.
+For Linux evaluation from a Mac run `nix flake check --all-systems --no-build`. Evaluation only checks the expressions. Run the commands above on each target system to exercise the binaries. `nix build .#proof --no-link` runs the optional Lean checks.
+
+## Host coverage
+
+With Blood 0.0.24, the flake checks, Blood verification, serial demo, offline console and local lab ran on Apple silicon macOS and in disposable Linux containers on the same Mac. The Linux ARM64 tools ran natively in the Linux VM. The x86-64 tools ran under emulation with an ARM64 Nix process managing the builds. This leaves physical x86-64 hardware untested.
+
+The three builds produced byte-identical HTML, ZIP and checksum files. To repeat the comparison, copy the three outputs from each build to separate directories and compare each pair with `cmp`. Changes to the toolchain or the inputs can change the bytes.
 
 ## Artefacts
 

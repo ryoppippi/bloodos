@@ -79,6 +79,8 @@ Each must fault while free-page reporting and IPC remain available. The
 [exception fixture](../machine/exceptions.S) separately checks the
 syndromes and return addresses for selected faults.
 
+A longer [CLI test](../test/cli.mjs) compares complete transcripts and saved directories on both machines. It cycles through all eight names three times. Each round runs four pipelines, refuses a file overflow, checks IPC and stops a process on a denied read. All 50 spare pages must return each time.
+
 These checks observe particular runs on two software machines. They
 complement the models and cannot establish equivalence for all instructions
 or interleavings.
