@@ -1,0 +1,42 @@
+namespace kernel
+
+test "recycling a slot gives the new task a fresh identity and returns every page" {
+    let state = System {}
+    let first = claim(mut state, 1)
+    let second = claim(mut state, 2)
+    assert first == 1 && second == 2
+    assert free_pages(state.frames) == 50
+    assert remove(mut state, second)
+    assert free_pages(state.frames) == 57
+    let next = claim(mut state, 2)
+    assert next == 3
+    assert locate(state, second) is .None
+    assert !remove(mut state, second)
+    assert remove(mut state, next)
+    assert remove(mut state, first)
+    assert free_pages(state.frames) == 64
+}
+
+test "round robin skips idle tasks, even when no task can run" {
+    let state = System {}
+    let _ = claim(mut state, 1)
+    let _ = claim(mut state, 2)
+    let _ = claim(mut state, 2)
+    state.tasks[1].wait = .Message
+    assert choose(state, 1) is .Some(2)
+    assert choose(state, 3) is .Some(0)
+    state.tasks[0].wait = .Input
+    state.tasks[2].wait = .Message
+    assert choose(state, 0) is .None
+}
+
+test "a full table consumes no extra pages and PID zero always means empty" {
+    let state = System {}
+    for i in 0..8u64 { assert claim(mut state, 1) == i + 1 }
+    assert claim(mut state, 2) == 0
+    assert free_pages(state.frames) == 8
+    assert locate(state, 0) is .None
+    assert remove(mut state, 4)
+    assert claim(mut state, 2) == 9
+    assert locate(state, 9) is .Some(3)
+}

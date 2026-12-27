@@ -1,0 +1,57 @@
+namespace kernel
+
+@derive(Copy)
+priv enum Wait { Ready, Input, Message }
+
+priv struct Task {
+    wait: Wait = .Ready
+    pid: u64 = 0
+    kind: u64 = 0
+    context: Context = Context { pc: USER_IMAGE, sp: STACK_TOP }
+    space: Space = Space {}
+    quanta: u64 = 0
+}
+
+priv struct System {
+    frames: Frames = Frames {}
+    tasks: [Task; 8] = [Task {}, Task {}, Task {}, Task {}, Task {}, Task {}, Task {}, Task {}]
+    next_pid: u64 = 1
+}
+
+priv fn locate(state: System, pid: u64) -> Option<u64> {
+    if pid == 0 { return .None }
+    for i in 0..state.tasks.len() {
+        if state.tasks[i].pid == pid { return .Some(i) }
+    }
+    .None
+}
+
+priv fn claim(mut state: System, kind: u64) -> u64 {
+    if state.next_pid > 0xffffffff { return 0 }
+    for i in 0..state.tasks.len() {
+        if state.tasks[i].pid != 0 { continue }
+        let .Some(space) = reserve(mut state.frames) else { return 0 }
+        let pid = state.next_pid
+        state.next_pid += 1
+        state.tasks[i] = Task { pid, kind, space: move space }
+        return pid
+    }
+    0
+}
+
+priv fn remove(mut state: System, pid: u64) -> bool {
+    let .Some(slot) = locate(state, pid) else { return false }
+    let old = std.mem.replace(mut state.tasks[slot], Task {})
+    release(mut state.frames, move old.space)
+    true
+}
+
+priv fn choose(state: System, cursor: u64) -> Option<u64> {
+    for offset in 0..state.tasks.len() {
+        let slot = (cursor + offset) % state.tasks.len()
+        if state.tasks[slot].pid != 0 && state.tasks[slot].wait is .Ready {
+            return .Some(slot)
+        }
+    }
+    .None
+}
