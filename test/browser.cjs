@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict')
 const { readFile } = require('node:fs/promises')
 const { pathToFileURL } = require('node:url')
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core')
+const engine = require('./browser-engine.cjs')
 
 async function run() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  const browser = await engine.launch()
   try {
     const context = await browser.newContext({ offline: true, viewport: { width: 1280, height: 800 } })
     const errors = []
@@ -34,11 +34,16 @@ async function run() {
     await page.locator('#pause').click()
     await state('paused')
     await page.keyboard.type('echo ')
-    const paste = text => page.evaluate(content => {
-      const clipboardData = new DataTransfer()
-      clipboardData.setData('text/plain', content)
-      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData }))
-    }, text)
+    await page.evaluate(() => {
+      window.sendPaste = text => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', text)
+        // Firefox reads data and dataType for synthetic paste events.
+        const event = new ClipboardEvent('paste', { clipboardData, dataType: 'text/plain', data: text })
+        document.dispatchEvent(event)
+      }
+    })
+    const paste = text => page.evaluate(content => window.sendPaste(content), text)
     await paste('X'.repeat(4096))
     await page.getByText('Input buffer full. That input was not sent.').waitFor()
     await page.locator('#pause').click()
@@ -218,9 +223,7 @@ async function run() {
       window.setTimeout = schedule
       expire()
       await Promise.resolve()
-      const clipboardData = new DataTransfer()
-      clipboardData.setData('text/plain', 'snapshot\nwrite kept latest\n')
-      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData }))
+      window.sendPaste('snapshot\nwrite kept latest\n')
       document.getElementById('lab-open').click()
       document.getElementById('launch').click()
     })
@@ -278,7 +281,7 @@ async function run() {
     await state('idle')
 
     const touch = await boot(await browser.newContext({
-      offline: true, isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 },
+      offline: true, ...engine.phone, viewport: { width: 320, height: 568 },
     }))
     await touch.locator('[data-command=ipc]').tap()
     await touch.locator('#log').getByText('PID 2 replied with 42', { exact: true }).waitFor()

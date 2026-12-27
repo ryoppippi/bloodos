@@ -168,11 +168,18 @@
               if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/open" else "${pkgs.xdg-utils}/bin/xdg-open"
             } "$file"
           '';
-          chromeEnv = ''
+          browserTests = source [
+            ./test/browser-engine.cjs
+            ./test/browser.cjs
+            ./test/browser-lab.cjs
+          ];
+          browserEnv = ''
             ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
               export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
             ''}
             export PLAYWRIGHT_CORE=${pkgs.playwright-driver}
+          '';
+          chromeEnv = browserEnv + ''
             export CHROME="''${CHROME:-${
               if pkgs.stdenv.hostPlatform.isDarwin then
                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -182,7 +189,7 @@
           '';
           browserTest = pkgs.writeShellScript "bloodos-test-browser" ''
             ${chromeEnv}
-            exec ${lib.getExe pkgs.nodejs_24} ${./test/browser.cjs} ${web}/bloodos.html
+            exec ${lib.getExe pkgs.nodejs_24} ${browserTests}/test/browser.cjs ${web}/bloodos.html
           '';
           loopbackTests = pkgs.runCommand "bloodos-loopback-tests" { } ''
             mkdir -p "$out/test"
@@ -195,7 +202,22 @@
             set -eu
             ${chromeEnv}
             (cd ${loopbackTests} && ${lib.getExe pkgs.nodejs_24} --test test/*.mjs)
-            exec ${lib.getExe pkgs.nodejs_24} ${./test/browser-lab.cjs} ${lib.getExe launch}
+            exec ${lib.getExe pkgs.nodejs_24} ${browserTests}/test/browser-lab.cjs ${lib.getExe launch}
+          '';
+          extraEngine = if pkgs.stdenv.hostPlatform.isDarwin then "webkit" else "firefox";
+          extraBrowser = pkgs.playwright-driver.selectBrowsers {
+            withChromium = false;
+            withChromiumHeadlessShell = false;
+            withFfmpeg = false;
+            withWebkit = extraEngine == "webkit";
+            withFirefox = extraEngine == "firefox";
+          };
+          extraTest = pkgs.writeShellScript "bloodos-test-${extraEngine}" ''
+            set -eu
+            ${browserEnv}
+            export PLAYWRIGHT_BROWSERS_PATH=${extraBrowser}
+            ${lib.getExe pkgs.nodejs_24} ${browserTests}/test/browser.cjs ${web}/bloodos.html ${extraEngine}
+            exec ${lib.getExe pkgs.nodejs_24} ${browserTests}/test/browser-lab.cjs ${lib.getExe launch} ${extraEngine}
           '';
           runner = pkgs.runCommand "bloodos-runner" { } ''
             mkdir -p "$out/build"
@@ -316,6 +338,11 @@
             type = "app";
             program = "${labTest}";
             meta.description = "Check both loopback servers and compile a Blood app in Chrome";
+          };
+          apps."test-${extraEngine}" = {
+            type = "app";
+            program = "${extraTest}";
+            meta.description = "Check the offline console and local lab in ${extraEngine}";
           };
           devShells.default = pkgs.mkShellNoCC {
             packages = developmentTools;

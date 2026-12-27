@@ -96,6 +96,6 @@ nix run .#test-lab
 nix build .#proof --no-link     # optional Lean arithmetic proofs
 ```
 
-The browser checks use separate headless profiles. On macOS they look for Google Chrome in Applications. Set `CHROME` to override the executable. The [release checks](docs/release.md) cover Apple silicon macOS and both Linux builds, including an emulated x86-64 run.
+The browser checks use fresh headless profiles. The default is Google Chrome in Applications on macOS and Chromium on Linux. Set `CHROME` to override the executable. Run both browser scenarios in a second engine with `nix run .#test-webkit` on macOS or `nix run .#test-firefox` on Linux. The [release checks](docs/release.md) describe the hosts and limits of these tests.
 
 Use `nix develop` or the supplied direnv configuration to work from source. Run `./run.sh` to build and boot the kernel directly, or `./build-web.sh` for a local `build/bloodos.html`. See [kernel design](docs/design.md) and [the browser CPU](machine/README.md).

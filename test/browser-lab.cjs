@@ -4,7 +4,7 @@ const { once } = require('node:events')
 const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
-const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core')
+const engine = require('./browser-engine.cjs')
 
 async function roundTrip(page, command, args, binary) {
   const tmp = await mkdtemp(join(tmpdir(), 'bloodos-roundtrip-'))
@@ -52,7 +52,7 @@ async function run() {
     const [line] = await once(lab.stdout, 'data', { signal: AbortSignal.timeout(10000) })
     const url = line.toString().trim()
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/)
-    browser = await chromium.launch({ executablePath: process.env.CHROME })
+    browser = await engine.launch()
     const page = await browser.newPage({ viewport: { width: 1200, height: 880 } })
     const errors = []
     const requests = []
