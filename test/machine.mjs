@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import qemu from '../cli/qemu.json' with { type: 'json' }
 import { createCpu, createMachine } from '../web/vm.mjs'
 
 const wasm = readFileSync('build/machine.wasm')
@@ -147,7 +148,7 @@ test('typing between worker slices preserves round-robin order', () => {
 })
 
 function compareSession(input) {
-  const board = spawnSync('./qemu.sh', ['build/kernel.elf'], { input, timeout: 10000 })
+  const board = spawnSync(qemu[0], [...qemu.slice(1), 'build/kernel.elf'], { input, timeout: 10000 })
   if (board.error) throw board.error
   assert.equal(board.status, 0, board.stderr.toString())
   const output = []

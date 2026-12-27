@@ -343,7 +343,7 @@
                 ];
               }
               ''
-                sh ${./test/release.sh} ${release}
+                node ${./test/release.mjs} ${release}
                 touch "$out"
               '';
           checks.verify = pkgs.runCommand "bloodos-verified" { } ''
@@ -362,14 +362,14 @@
                     ./sdk/app.ld
                     ./kernel.ld
                     ./runtime.S
-                    ./qemu.sh
+                    ./cli/qemu.json
                   ]
                 }/. .
                 mkdir -p build
                 cp ${image}/kernel.elf ${machine}/machine.wasm build/
                 cp ${samples}/*.elf build/
                 cp ${outputs.${system}.checks.guest}/{input.bin,serial.log} build/
-                sh test/machine.sh
+                nu --no-config-file test/machine.nu
                 test -s ${web}/bloodos.html
                 mkdir -p "$out"
                 cp build/exceptions.log "$out/"
@@ -392,9 +392,11 @@
             blood test --engine vm --skip-tag verify
             blood test --engine native --skip-tag verify
             mkdir -p build
-            cp ${./qemu.sh} qemu.sh
+            mkdir -p test cli
+            cp ${./cli/qemu.json} cli/qemu.json
+            cp -R ${source [ ./test/trace.nu ./test/qemu.nu ./test/serial.txt ]}/test/. test/
             cp ${image}/kernel.elf build/
-            sh ${./test/qemu.sh}
+            nu --no-config-file test/qemu.nu
             mkdir -p "$out"
             cp build/input.bin build/serial.log "$out/"
           '';

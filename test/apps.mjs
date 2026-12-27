@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { bootRecord, serialReader } from '../web/boot.mjs'
+import board from '../cli/qemu.json' with { type: 'json' }
 import { createMachine } from '../web/vm.mjs'
 
 const kernel = readFileSync('build/kernel.elf')
@@ -16,7 +17,7 @@ function session(record, commands = '', ending = /\nPASS\n$/) {
   const dir = mkdtempSync(join(tmpdir(), 'bloodos-test-'))
   try {
     writeFileSync(join(dir, 'boot.bin'), record)
-    const qemu = spawnSync(resolve('qemu.sh'), [resolve('build/kernel.elf'), '-device',
+    const qemu = spawnSync(board[0], [...board.slice(1), resolve('build/kernel.elf'), '-device',
       'loader,file=boot.bin,force-raw=on,addr=0x41000000'], { cwd: dir, input: commands, timeout: 8000 })
     if (qemu.error) throw qemu.error
     assert.equal(qemu.status, 0, qemu.stderr.toString())
