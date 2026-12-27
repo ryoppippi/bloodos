@@ -1,0 +1,19 @@
+namespace kernel
+
+test "a blocked pipe writer can refill the first freed slot after wrap" {
+    let pipe = Pipe {}
+    assert pipe_take(mut pipe) is .None
+    for n in 0..64u64 { assert pipe_give(mut pipe, n.to_u8()) }
+    assert !pipe_give(mut pipe, 255)
+    for n in 0..192u64 {
+        let .Some(byte) = pipe_take(mut pipe) else { assert false; return }
+        assert byte == n.to_u8()
+        assert pipe_give(mut pipe, (n + 64).to_u8())
+    }
+    for n in 192..256u64 {
+        let .Some(byte) = pipe_take(mut pipe) else { assert false; return }
+        assert byte == n.to_u8()
+    }
+    assert pipe.size == 0 && pipe.head == 0
+    assert pipe_take(mut pipe) is .None
+}

@@ -1,0 +1,23 @@
+namespace kernel
+
+@derive(Eq)
+priv struct Pipe {
+    data: [u8; 64] = [0; 64]
+    head: u64 = 0
+    size: u64 = 0
+}
+
+priv fn pipe_give(mut pipe: Pipe, byte: u8) -> bool {
+    if pipe.size == pipe.data.len() { return false }
+    pipe.data[(pipe.head + pipe.size) % pipe.data.len()] = byte
+    pipe.size += 1
+    true
+}
+
+priv fn pipe_take(mut pipe: Pipe) -> Option<u8> {
+    if pipe.size == 0 { return .None }
+    let byte = pipe.data[pipe.head]
+    pipe.head = (pipe.head + 1) % pipe.data.len()
+    pipe.size -= 1
+    .Some(byte)
+}

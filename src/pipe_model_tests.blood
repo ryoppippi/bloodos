@@ -1,0 +1,104 @@
+namespace kernel
+
+@derive(Copy, Eq, Hash)
+priv struct Flow {
+    head: u64 = 0
+    size: u64 = 0
+}
+
+@derive(Copy)
+priv struct Channel {}
+
+impl verify.Model<Flow, bool> for Channel {
+    fn init(_m: Self, mut out: Vec<Flow>) { out.push(Flow {}) }
+
+    fn actions(_m: Self, _s: Flow, mut out: Vec<bool>) {
+        out.push(true)
+        out.push(false)
+    }
+
+    fn step(_m: Self, s: Flow, push: bool) -> Option<Flow> {
+        let next = s
+        if push && s.size < 64 { next.size += 1 }
+        if !push && s.size != 0 {
+            next.head = if s.head == 127 { 0 } else { s.head + 1 }
+            next.size -= 1
+        }
+        .Some(next)
+    }
+}
+
+impl verify.Named<bool> for Channel {
+    fn action_name(_m: Self, push: bool) -> str {
+        if push { "write" } else { "read" }
+    }
+}
+
+@derive(Eq)
+priv struct SavedPipe {
+    pipe: Pipe = Pipe {}
+    second: bool = false
+}
+
+priv struct Buffered {
+    saved: SavedPipe = SavedPipe {}
+    answer: u64 = 0
+    reverse: bool = false
+}
+
+impl verify.Sut<Flow, bool> for Buffered {
+    fn reset(mut b: Self) {
+        b.saved = SavedPipe {}
+        b.answer = 0
+    }
+
+    fn apply(mut b: Self, push: bool) fails { verify.Refused } {
+        if push {
+            let start = if b.saved.second { 64u64 } else { 0u64 }
+            let byte = (start + b.saved.pipe.head + b.saved.pipe.size) % 128 + 1
+            b.answer = if pipe_give(mut b.saved.pipe, byte.to_u8()) { 1 } else { 0 }
+        } else {
+            let previous = b.saved.pipe.head
+            let newest = (previous + b.saved.pipe.size + 63) % 64
+            b.answer = match pipe_take(mut b.saved.pipe) {
+                .None => kernel.abi.EOF
+                .Some(byte) => {
+                    if previous == 63 { b.saved.second = !b.saved.second }
+                    if b.reverse { b.saved.pipe.data[newest].to_u64() } else { byte.to_u64() }
+                }
+            }
+        }
+    }
+
+    fn observe(b: Self) -> Flow {
+        let start = if b.saved.second { 64u64 } else { 0u64 }
+        Flow { head: start + b.saved.pipe.head, size: b.saved.pipe.size }
+    }
+}
+
+impl verify.Snapshot<SavedPipe> for Buffered {
+    fn save(b: Self) -> SavedPipe { b.saved.clone() }
+    fn restore(mut b: Self, move snap: SavedPipe) { b.saved = move snap }
+}
+
+priv fn check_channel(reverse: bool) -> verify.Proof<bool> needs { std.test.Asserts } {
+    let spec = verify.spec<Channel, Flow, bool>(Channel {})
+    let graph = spec.explore(.{ max_states: .Some(8400) })
+    assert graph.is_exhausted() && graph.states_len() == 8320 && graph.generated_edges() == 16640
+    let buffer = Buffered { reverse }
+    spec.try_refine_out(graph, mut buffer, .{},
+        { state: Flow => state },
+        { s: Flow, push: bool, b: Buffered =>
+            let expected = if push {
+                if s.size == 64 { 0u64 } else { 1u64 }
+            } else if s.size == 0 { 256u64 } else { s.head + 1 }
+            expected == b.answer
+        })
+}
+
+@tag("verify")
+test "every pipe head and occupancy agrees with a numbered stream" {
+    let proof = check_channel(false)
+    proof.assert_proved()
+    verify.breaks("read newest byte first", check_channel(true), .{ kind: .Some(.ConformOutput) }).assert_caught()
+}
