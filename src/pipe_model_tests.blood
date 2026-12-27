@@ -81,24 +81,25 @@ impl verify.Snapshot<SavedPipe> for Buffered {
     fn restore(mut b: Self, move snap: SavedPipe) { b.saved = move snap }
 }
 
-priv fn check_channel(reverse: bool) -> verify.Proof<bool> needs { std.test.Asserts } {
+@tag("verify")
+test "every pipe head and occupancy agrees with a numbered stream" {
     let spec = verify.spec<Channel, Flow, bool>(Channel {})
     let graph = spec.explore(.{ max_states: .Some(8400) })
     assert graph.is_exhausted() && graph.states_len() == 8320 && graph.generated_edges() == 16640
-    let buffer = Buffered { reverse }
-    spec.try_refine_out(graph, mut buffer, .{},
-        { state: Flow => state },
-        { s: Flow, push: bool, b: Buffered =>
-            let expected = if push {
-                if s.size == 64 { 0u64 } else { 1u64 }
-            } else if s.size == 0 { 256u64 } else { s.head + 1 }
-            expected == b.answer
-        })
-}
-
-@tag("verify")
-test "every pipe head and occupancy agrees with a numbered stream" {
-    let proof = check_channel(false)
-    proof.assert_proved()
-    verify.breaks("read newest byte first", check_channel(true), .{ kind: .Some(.ConformOutput) }).assert_caught()
+    for reverse in [false, true] {
+        let buffer = Buffered { reverse }
+        let proof = spec.try_refine_out(graph, mut buffer, .{},
+            { state: Flow => state },
+            { s: Flow, push: bool, b: Buffered =>
+                let expected = if push {
+                    if s.size == 64 { 0u64 } else { 1u64 }
+                } else if s.size == 0 { 256u64 } else { s.head + 1 }
+                expected == b.answer
+            })
+        if reverse {
+            verify.breaks("read newest byte first", proof, .{ kind: .Some(.ConformOutput) }).assert_caught()
+        } else {
+            proof.assert_proved()
+        }
+    }
 }
