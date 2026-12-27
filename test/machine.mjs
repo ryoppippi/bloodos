@@ -162,3 +162,37 @@ test('overlong input never performs a partial write and Ctrl-D closes the same c
   assert.match(log, /Expected 0 to 4294967295\./)
   assert.match(log, /halt\^C\nblood> echo e{91}\ne{91}\n/)
 })
+
+test('the freestanding memory routines return their destination and touch only the requested bytes', () => {
+  const cpu = createMachine(wasm, readFileSync('build/runtime.elf'), assert.fail)
+  const base = 0x40000000
+  const ram = Buffer.from(cpu.memory.buffer, cpu.ram_ptr(), 32 << 20)
+  const args = ram.subarray(0x1000, 0x1028)
+  const source = ram.subarray(0x2000, 0x2000 + 4112)
+  const target = ram.subarray(0x4000 - 16, 0x4000 + 4128)
+  const pattern = Buffer.from(Array.from({ length: source.length }, (_, i) => (i * 13) & 255))
+  const expected = Buffer.alloc(target.length)
+  pattern.copy(source)
+  for (const size of [...Array.from({ length: 34 }, (_, i) => i), 63, 64, 65, 4096]) {
+    for (let dst = 0; dst <= 8; dst++) {
+      for (let src = -2; src <= 8; src++) {
+        const copy = src >= 0
+        const data = copy ? base + 0x2000 + src : src === -1 ? 0 : 0xdeadbe37
+        const start = base + 0x4000 + dst
+        target.fill(0xa5)
+        expected.fill(0xa5)
+        if (copy) pattern.copy(expected, 16 + dst, src, src + size)
+        else expected.fill(data & 255, 16 + dst, 16 + dst + size)
+        args.fill(0)
+        for (const [i, value] of [start, data, size, Number(copy)].entries()) {
+          args.writeBigUInt64LE(BigInt(value), 8 * i)
+        }
+        cpu.boot(0x40080000)
+        assert.equal(cpu.step(50000), 2)
+        assert.equal(args.readBigUInt64LE(32), BigInt(start))
+        assert.deepEqual(target, expected)
+        assert.deepEqual(source, pattern)
+      }
+    }
+  }
+})

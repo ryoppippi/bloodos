@@ -351,6 +351,7 @@
                     ./web
                     ./sdk/app.ld
                     ./kernel.ld
+                    ./runtime.S
                     ./qemu.sh
                   ]
                 }/. .
