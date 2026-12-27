@@ -8,6 +8,7 @@ priv struct Bytes {
 
 priv struct Session {
     boot: Boot
+    program: Program = Program { entry: 0 }
     files: Files = Files {}
     job: Job = Job {}
     input: Bytes = Bytes {}
@@ -72,19 +73,17 @@ priv fn execute(mut state: System, mut session: Session, kinds: u64, staged: u64
         }
     }
     session.input.cursor = 0
-    let image = Program { entry: 0 }
     for i in 0..count {
         if ((kinds >> (i * 8)) & 255) != kernel.abi.APP { continue }
         if session.boot.elf_size == 0 { return kernel.abi.NO_APP }
-        let .Some(program) = application(session.boot.elf_size) else { return kernel.abi.BAD_IMAGE }
-        image = move program
+        if session.program.count == 0 { return kernel.abi.BAD_IMAGE }
         break
     }
-    if !claim_stages(mut state, mut session.job, kinds, image.pages) { return kernel.abi.NO_SPACE }
+    if !claim_stages(mut state, mut session.job, kinds, session.program.pages) { return kernel.abi.NO_SPACE }
     for slot in session.job.slots[..count] {
         if state.tasks[slot].kind == kernel.abi.APP {
-            map_program(state.tasks[slot].space, image)
-            state.tasks[slot].context.pc = image.entry
+            map_program(state.tasks[slot].space, session.program)
+            state.tasks[slot].context.pc = session.program.entry
         } else {
             map_user(state.tasks[slot].space)
         }

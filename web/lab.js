@@ -143,16 +143,15 @@ function installLab(examples) {
       status('Preparing the guest…')
       const program = await binary()
       const allow = Array.from($('grants').querySelectorAll('input:checked'), box => box.value)
-      const image = { name: imported ? imported.name : selected + '.elf', program, input: input(), live: true, allow }
+      const image = { name: imported ? imported.name : selected + '.elf', program, input: input(), live: true, allow, requireApp: true }
       const files = ram.value === 'restore' ? await readFile(restore.files[0], 8192) :
         ram.value === 'keep' ? await readSnapshot() : undefined
       status('Checking the boot record in BloodOS…')
       const prepared = await prepare(bootRecord({ ...image, files }))
       active = image
       reboot(prepared)
-      studio.close()
+      closeStudio()
       command('app')
-      if (finePointer.matches) focusKeyboard()
     } catch (error) {
       status(error.message)
     } finally {
@@ -172,9 +171,15 @@ function installLab(examples) {
     studio.showModal()
     studio.scrollTop = 0
   })
-  studio.addEventListener('cancel', event => { if (working) event.preventDefault() })
-  studio.addEventListener('close', () => { if (finePointer.matches) focusKeyboard() })
-  $('close-lab').addEventListener('click', () => studio.close())
+  function closeStudio() {
+    studio.close()
+    if (finePointer.matches) focusKeyboard()
+  }
+  studio.addEventListener('cancel', event => {
+    event.preventDefault()
+    if (!working) closeStudio()
+  })
+  $('close-lab').addEventListener('click', closeStudio)
   $('save-files').addEventListener('click', async () => {
     try { download('bloodos.bfs', await readSnapshot()) } catch (error) { notify(error.message) }
   })

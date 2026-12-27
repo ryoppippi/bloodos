@@ -210,3 +210,12 @@ test('raw application calls are checked against all four withheld services befor
     assert.match(ok, /app\n(A\n)?blood> halt\nPASS\n$/)
   }
 })
+
+test('strict boots reject a missing or malformed ELF before the shell can run', () => {
+  for (const program of [Buffer.alloc(0), Buffer.of(1, 2, 3), kernel]) {
+    const log = session(bootRecord({ program, requireApp: true }), 'halt\r', /Invalid application ELF\.\nFAIL\n$/)
+    assert.doesNotMatch(log.toString(), /blood>/)
+  }
+  const valid = session(bootRecord({ program: hello, requireApp: true }), 'app\rhalt\r')
+  assert.match(valid.toString(), /Hello, BloodOS!\n/)
+})

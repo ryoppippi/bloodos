@@ -145,6 +145,13 @@ pub fn start() needs { Cpu, Clock, Mmio, Mmu, BootSource } {
 
     let .Some(boot) = boot_data() else { write("Invalid boot record.\nFAIL\n"); return }
     let session = Session { boot }
+    if boot.elf_size != 0 && application(boot.elf_size) is .Some(program) {
+        session.program = move program
+    }
+    if (boot.flags & 16) != 0 && session.program.count == 0 {
+        write("Invalid application ELF.\nFAIL\n")
+        return
+    }
     if !restore_files(mut session) { write("Invalid snapshot.\nFAIL\n"); return }
     let state = System { frames: move frames }
     if spawn(mut state, kernel.abi.SHELL) != 1 || spawn(mut state, kernel.abi.ECHO) != 2 { return }

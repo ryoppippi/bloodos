@@ -206,6 +206,20 @@ async function run() {
     await studio.locator('#save-elf').click()
     const binary = await elf
     await studio.locator('#preset').selectOption('hello')
+    await studio.locator('#local-elf').setInputFiles({
+      name: 'bad.elf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64),
+    })
+    await studio.locator('#ram-mode').selectOption('empty')
+    await studio.locator('#launch').click()
+    await studio.getByText(/Invalid application ELF/).waitFor()
+    await studio.locator('#close-lab').click()
+    await enter('cat kept')
+    await log.getByText('portable', { exact: true }).nth(2).waitFor()
+    await page.locator('#lab-open').click()
+    await page.keyboard.press('Escape')
+    await enter('echo after escape')
+    await output('after escape')
+    await page.locator('#lab-open').click()
     await studio.locator('#local-elf').setInputFiles(await binary.path())
     await studio.locator('#stdin').fill('local elf')
     await studio.locator('#launch').click()

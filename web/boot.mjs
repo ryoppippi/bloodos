@@ -12,7 +12,7 @@ export function serviceMask(allow) {
 
 // The same flat boot record goes to QEMU's raw loader and the Wasm board.
 export function bootRecord({ program = new Uint8Array(), input = new Uint8Array(),
-  files = new Uint8Array(), batch = false, save = false, live = false, allow } = {}) {
+  files = new Uint8Array(), batch = false, save = false, live = false, allow, requireApp = false } = {}) {
   if (program.length > 131072) throw new Error('Application exceeds 128 KiB')
   if (input.length > 4096) throw new Error('Standard input exceeds 4096 bytes')
   if (files.length > 8192) throw new Error('Snapshot exceeds 8192 bytes')
@@ -20,7 +20,7 @@ export function bootRecord({ program = new Uint8Array(), input = new Uint8Array(
   const header = new DataView(record.buffer)
   header.setUint32(0, 0x31534f42, true)
   header.setUint32(4, (batch ? 1 : 0) | (save ? 2 : 0) | (live ? 4 : 0) |
-    (allow === undefined ? 0 : 8), true)
+    (allow === undefined ? 0 : 8) | (requireApp ? 16 : 0), true)
   header.setUint32(8, program.length, true)
   header.setUint32(12, input.length, true)
   header.setUint32(16, files.length, true)

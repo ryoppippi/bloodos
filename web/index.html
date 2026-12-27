@@ -936,7 +936,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     next.postMessage({ type: 'boot', machine: images.machine, kernel: images.kernel, cap: SPEED_CAP, record: record }, [record.buffer]);
   }
 
-  // Let the guest validate a restored directory before replacing the live session.
+  // Keep the current worker alive until Blood accepts both the ELF and the RAM files.
   function prepare(record) {
     return new Promise(function (resolve, reject) {
       var next = new Worker(workerUrl);
