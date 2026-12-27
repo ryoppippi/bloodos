@@ -1,0 +1,72 @@
+namespace kernel
+
+priv const APP_BASE: u64 = 0x40700000
+priv const APP_END: u64 = APP_BASE + 16 * PAGE
+priv const MAX_ELF: u64 = 131072
+
+@derive(Copy)
+priv struct Segment {
+    address: u64 = 0
+    offset: u64 = 0
+    bytes: u64 = 0
+    pages: u64 = 0
+    flags: u64 = 0
+}
+
+priv struct Program {
+    entry: u64
+    pages: u64 = 0
+    count: u64 = 0
+    parts: [Segment; 4] = [Segment {}; 4]
+}
+
+priv fn little(bytes: [u8], start: u64, width: u64) -> u64 {
+    let value = 0u64
+    for i in 0..width { value |= bytes[start + i].to_u64() << (i * 8) }
+    value
+}
+
+// Read only the bounded prefix containing the ELF and program headers.
+// Segment data stays in the read-only boot buffer until all checks pass.
+priv fn decode_program(header: [u8], size: u64) -> Option<Program> {
+    if header.len() < 64 || size < header.len() || size > MAX_ELF { return .None }
+    if little(header, 0, 7) != 0x010102464c457f || little(header, 16, 2) != 2 ||
+        little(header, 18, 2) != 183 || little(header, 20, 4) != 1 ||
+        little(header, 52, 2) != 64 || little(header, 54, 2) != 56 { return .None }
+    let entry = little(header, 24, 8)
+    let table = little(header, 32, 8)
+    let count = little(header, 56, 2)
+    if entry % 4 != 0 || table < 64 || table > header.len() ||
+        count > (header.len() - table) / 56 { return .None }
+
+    let program = Program { entry }
+    let executable = false
+    let used = 0u64
+    for i in 0..count {
+        let ph = table + i * 56
+        let kind = little(header, ph, 4)
+        let flags = little(header, ph + 4, 4)
+        if kind == 0 || kind == 6 || (kind == 0x6474e551 && (flags & 1) == 0) { continue }
+        if kind != 1 || program.count == program.parts.len() { return .None }
+        if flags != 4 && flags != 5 && flags != 6 { return .None }
+        let offset = little(header, ph + 8, 8)
+        let address = little(header, ph + 16, 8)
+        let bytes = little(header, ph + 32, 8)
+        let length = little(header, ph + 40, 8)
+        if little(header, ph + 24, 8) != address || little(header, ph + 48, 8) != PAGE ||
+            offset % PAGE != 0 || offset > size || bytes > size - offset ||
+            address % PAGE != 0 || address < APP_BASE || address >= APP_END ||
+            length == 0 || length > APP_END - address || bytes > length { return .None }
+        let pages = (length + PAGE - 1) / PAGE
+        let mask = ((1u64 << pages) - 1) << ((address - APP_BASE) / PAGE)
+        if (used & mask) != 0 { return .None }
+        used |= mask
+        if flags == 5 && entry >= address && entry - address < bytes &&
+            bytes - (entry - address) >= 4 { executable = true }
+        program.parts[program.count] = Segment { address, offset, bytes, pages, flags }
+        program.count += 1
+        program.pages += pages
+    }
+    if !executable { return .None }
+    .Some(move program)
+}
