@@ -1,6 +1,18 @@
 .section .text.entry, "ax"
 .global _user
 _user:
+    b start
+    b counter
+    b probe
+counter:
+    str x0, [sp, #-16]!
+1:  add x1, x1, #1
+    ldr x0, [sp]
+    b 1b
+probe:
+    ldr x0, [x0]
+    brk #0
+start:
     bl user_main
     brk #0
 

@@ -8,16 +8,18 @@ cat build/serial.log
 diff -u - build/serial.log <<'EXPECTED'
 Hello from Blood!
 Timer IRQ 30: ABABAB
+EL0 kernel read denied
 Hello from EL0!
 PASS
 EXPECTED
 awk '
     /Taking exception .*\[IRQ\]/ { irqs++ }
     /Taking exception .*\[SVC\]/ { calls++ }
+    /Taking exception .*\[Data Abort\]/ { aborts++ }
     /from EL0 to EL1/ { returns++ }
     /Exception return from AArch64 EL1 to AArch64 EL0/ { runs++ }
     END {
-        if (irqs < 6 || calls != 18 || returns != irqs + calls || runs != returns) {
+        if (irqs < 6 || calls != 18 || aborts != 1 || returns != irqs + calls + aborts || runs != returns) {
             print "Unexpected exception trace. See build/irq.log" > "/dev/stderr"
             exit 1
         }

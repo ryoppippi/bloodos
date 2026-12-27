@@ -14,7 +14,6 @@ priv struct Context {
 }
 
 priv extern service Cpu {
-    fn task_entry() -> u64 = "task_entry"
     fn timer_hz() -> u64 = "timer_hz"
     fn stop_timer() = "timer_stop"
     fn run_task(mut context: Context, ticks: u64) -> u64 = "run_task"
@@ -42,35 +41,37 @@ priv fn enable_timer_irq() needs { Mmio } {
 }
 
 @derive(Copy)
-priv enum Event { Timer, Call, Fault }
+priv enum Event { Timer, Call, Fault(u64) }
 
-priv fn resume(mut context: Context, ticks: u64) -> Event needs { Cpu, Mmio } {
+priv fn resume(mut context: Context, root: u64, ticks: u64) -> Event needs { Cpu, Mmio, Mmu } {
+    Mmu.activate(root)
     let reason = Cpu.run_task(mut context, ticks)
+    Mmu.activate(KERNEL_ROOT)
     if reason == 0x100000000 {
         let ack = Mmio.read(GICC + 0x0c)
         Cpu.stop_timer()
-        if (ack & 0x3ff) != TIMER_IRQ { return .Fault }
+        if (ack & 0x3ff) != TIMER_IRQ { return .Fault(0) }
         Mmio.write(GICC + 0x10, ack)
         return .Timer
     }
     Cpu.stop_timer()
-    if (reason >> 26) == 0x15 { .Call } else { .Fault }
+    if (reason >> 26) == 0x15 { .Call } else { .Fault(reason) }
 }
 
-priv fn run_slice(mut context: Context, ticks: u64) -> bool needs { Cpu, Mmio } {
+priv fn run_slice(mut context: Context, root: u64, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
     let previous = context.x[1]
-    if !(resume(mut context, ticks) is .Timer) { return false }
+    if !(resume(mut context, root, ticks) is .Timer) { return false }
     if context.x[1] <= previous { return false }
     put(context.x[0].to_u8())
     true
 }
 
-priv fn run_program(ticks: u64) -> bool needs { Cpu, Mmio } {
-    let task = Context { pc: 0x40200000, sp: 0x40400000 }
+priv fn run_program(root: u64, ticks: u64) -> bool needs { Cpu, Mmio, Mmu } {
+    let task = Context { pc: USER_IMAGE, sp: STACK_TOP }
     while true {
-        match resume(mut task, ticks) {
+        match resume(mut task, root, ticks) {
             .Timer => continue
-            .Fault => return false
+            .Fault(_) => return false
             .Call => {
                 let op = task.x[0]
                 if op == kernel.abi.EXIT { return task.x[1] == 0 }
@@ -85,25 +86,38 @@ priv fn run_program(ticks: u64) -> bool needs { Cpu, Mmio } {
 }
 
 @c_fn("kernel_main", signal_safe: true)
-pub fn start() needs { Cpu, Mmio } {
+pub fn start() needs { Cpu, Mmio, Mmu } {
     write("Hello from Blood!\n")
-    let a = Context { pc: Cpu.task_entry() }
-    let b = Context { pc: Cpu.task_entry() }
+    init_memory()
+    let frames = Frames {}
+    let .Some(left) = reserve(mut frames) else { return }
+    let .Some(right) = reserve(mut frames) else { return }
+    map_user(left)
+    map_user(right)
+    let a = Context { pc: USER_IMAGE + 4, sp: STACK_TOP }
+    let b = Context { pc: USER_IMAGE + 4, sp: STACK_TOP }
     a.x[0] = 'A'
     b.x[0] = 'B'
     let ticks = Cpu.timer_hz() / 100
     enable_timer_irq()
     write("Timer IRQ 30: ")
     for _ in 0..3u64 {
-        if !run_slice(mut a, ticks) || !run_slice(mut b, ticks) {
+        if !run_slice(mut a, left.pages[0], ticks) || !run_slice(mut b, right.pages[0], ticks) {
             write("FAIL\n")
             return
         }
     }
     put('\n')
-    if !run_program(ticks) {
+    let probe = Context { pc: USER_IMAGE + 8, sp: STACK_TOP }
+    probe.x[0] = 0x40080000
+    let .Fault(esr) = resume(mut probe, right.pages[0], ticks) else { return }
+    if (esr >> 26) != 0x24 || (esr & 63) != 15 { return }
+    write("EL0 kernel read denied\n")
+    release(mut frames, move right)
+    if !run_program(left.pages[0], ticks) {
         write("FAIL\n")
         return
     }
-    write("PASS\n")
+    release(mut frames, move left)
+    if free_pages(frames) == 64 { write("PASS\n") }
 }

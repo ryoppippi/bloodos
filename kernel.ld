@@ -4,6 +4,7 @@ SECTIONS {
     .text : { *(.text.boot) *(.text .text.*) }
     .rodata : { *(.rodata .rodata.* .blood_blame) }
     . = ALIGN(0x1000);
+    __writable_start = .;
     .data : { *(.data .data.*) *(.got .got.*) }
     .bss (NOLOAD) : {
         *(.bss .bss.*) *(COMMON)

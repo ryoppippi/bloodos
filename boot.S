@@ -32,13 +32,41 @@ timer_stop:
     isb
     ret
 
-.global task_entry
-task_entry:
-    adr x0, count
+.global zero_page, table_entry, writable_start, enable_mmu, activate_root
+zero_page:
+    mov x1, #0
+    mov x2, #4096
+    b memset
+table_entry:
+    str x2, [x0, x1, lsl #3]
     ret
-count:
-    add x1, x1, #1
-    b count
+writable_start:
+    ldr x0, =__writable_start
+    ret
+enable_mmu:
+    ldr x1, =0xff04
+    msr mair_el1, x1
+    // A 39-bit TTBR0 walk begins at level 1. TTBR1 is disabled.
+    ldr x1, =0x80993519
+    msr tcr_el1, x1
+    dsb sy
+    msr ttbr0_el1, x0
+    isb
+    mrs x1, sctlr_el1
+    orr x1, x1, #1
+    msr sctlr_el1, x1
+    isb
+    ret
+activate_root:
+    // All address spaces use ASID 0, so no translation may survive a switch.
+    dsb sy
+    msr ttbr0_el1, x0
+    isb
+    tlbi vmalle1
+    dsb sy
+    isb
+    ret
+.ltorg
 
 // The exception returns to the caller of run_task on its original EL1 stack.
 .macro kernel_regs op
@@ -124,7 +152,6 @@ vectors:
     b power_off
     .balign 128
     .endr
-
 
 .section .user, "a"
 .incbin "build/user.bin"

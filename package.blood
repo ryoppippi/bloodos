@@ -3,7 +3,8 @@ Package {
     src: "src"
     ffi: Ffi {
         symbols: [
-            "kernel_main", "mmio_read", "mmio_write", "task_entry", "timer_hz", "timer_stop", "run_task",
+            "kernel_main", "mmio_read", "mmio_write", "timer_hz", "timer_stop", "run_task",
+            "zero_page", "table_entry", "writable_start", "enable_mmu", "activate_root",
             "user_main", "user_call"
         ]
     }

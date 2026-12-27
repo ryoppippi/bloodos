@@ -1,0 +1,63 @@
+namespace kernel
+
+priv extern service Mmu {
+    fn zero(page: u64) = "zero_page"
+    fn entry(page: u64, index: u64, value: u64) = "table_entry"
+    fn writable_start() -> u64 = "writable_start"
+    fn enable(root: u64) = "enable_mmu"
+    fn activate(root: u64) = "activate_root"
+}
+
+priv const KERNEL_ROOT: u64 = 0x40500000
+priv const DEVICES: u64 = 0x40501000
+priv const KERNEL_PAGES: u64 = 0x40502000
+priv const KERNEL_RAM: u64 = 0x40503000
+priv const USER_IMAGE: u64 = 0x40200000
+priv const STACK_TOP: u64 = 0x40604000
+
+priv const TABLE: u64 = 3
+priv const BLOCK: u64 = 1
+priv const ACCESSED: u64 = 1 << 10
+priv const NORMAL: u64 = ACCESSED | (3 << 8) | (1 << 2)
+priv const READ_ONLY: u64 = 1 << 7
+priv const USER: u64 = 1 << 6
+priv const PXN: u64 = 1 << 53
+priv const UXN: u64 = 1 << 54
+
+priv fn map_kernel(root: u64, ram: u64) needs { Mmu } {
+    Mmu.entry(root, 0, DEVICES | TABLE)
+    Mmu.entry(root, 1, ram | TABLE)
+    Mmu.entry(ram, 0, KERNEL_PAGES | TABLE)
+    Mmu.entry(ram, 2, POOL | NORMAL | PXN | UXN | BLOCK)
+}
+
+priv fn init_memory() needs { Mmu } {
+    Mmu.zero(KERNEL_ROOT)
+    Mmu.zero(DEVICES)
+    Mmu.zero(KERNEL_PAGES)
+    Mmu.zero(KERNEL_RAM)
+    let device = BLOCK | ACCESSED | PXN | UXN
+    Mmu.entry(DEVICES, GICD >> 21, GICD | device)
+    Mmu.entry(DEVICES, UART >> 21, UART | device)
+    let writable = Mmu.writable_start()
+    for i in 128..512u64 {
+        let address = 0x40000000 + i * PAGE
+        let flags = if address < writable { READ_ONLY } else { PXN }
+        Mmu.entry(KERNEL_PAGES, i, address | NORMAL | UXN | flags | 3)
+    }
+    map_kernel(KERNEL_ROOT, KERNEL_RAM)
+    Mmu.enable(KERNEL_ROOT)
+}
+
+priv fn map_user(space: Space) needs { Mmu } {
+    // Scrub reused frames before mapping them into another task.
+    for page in space.pages { Mmu.zero(page) }
+    let ram = space.pages[1]
+    let stack = space.pages[2]
+    map_kernel(space.pages[0], ram)
+    Mmu.entry(ram, 1, USER_IMAGE | NORMAL | USER | READ_ONLY | PXN | BLOCK)
+    Mmu.entry(ram, 3, stack | TABLE)
+    for i in 0..4u64 {
+        Mmu.entry(stack, i, space.pages[i + 3] | NORMAL | USER | PXN | UXN | 3)
+    }
+}
