@@ -57,13 +57,17 @@ priv fn run_slice(mut context: Context, ticks: u64) -> bool needs { Cpu, Mmio } 
 pub fn start() needs { Cpu, Mmio } {
     write("Hello from Blood!\n")
     let a = Context { pc: Cpu.task_entry() }
+    let b = Context { pc: Cpu.task_entry() }
     a.x[0] = 'A'
+    b.x[0] = 'B'
     let ticks = Cpu.timer_hz() / 100
     enable_timer_irq()
     write("Timer IRQ 30: ")
-    if !run_slice(mut a, ticks) {
-        write("FAIL\n")
-        return
+    for _ in 0..3u64 {
+        if !run_slice(mut a, ticks) || !run_slice(mut b, ticks) {
+            write("FAIL\n")
+            return
+        }
     }
     write("\nPASS\n")
 }
