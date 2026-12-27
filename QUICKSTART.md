@@ -16,6 +16,8 @@ help
 
 Open **Lab**, choose `upper.blood`, clear **Input** under **Allowed services** and press **Boot & run**. The app stops with `Input denied.` The shell still has your file if you chose **Keep current files**. Switch Input back on to run the filter. The lab runs the supplied programs and imported BloodOS ELF files offline. Save RAM files before leaving the page.
 
+Open **Proof** to replay a bug the file model caught during the build. A failed append leaves the original file at 1 B. The deliberately changed kernel loses that byte. Uncheck **Start with x** to try an exact fit. The replay uses two separate guests and leaves your shell alone.
+
 ## Terminal
 
 Run these from the extracted directory with Node.js 24. No npm install is needed. If Blood 0.0.24 is also on PATH you can replace `node cli/main.mjs` with `blood run --` in these examples.
@@ -27,7 +29,7 @@ printf 'hello\n' | node cli/main.mjs run --wasm --allow Input,Output build/upper
 
 Type `app` in the shell to run the attached program. Type `halt` or press Ctrl+D at an empty prompt to power off.
 
-On macOS or Linux with `qemu-system-aarch64` on PATH, leave out `--wasm` to use QEMU. Run `node cli/main.mjs demo` to compare both machines byte for byte. A clean shutdown is required to save files.
+On macOS or Linux with `qemu-system-aarch64` on PATH, leave out `--wasm` to use QEMU. Run `node cli/main.mjs demo` to compare both machines byte for byte. Run `node cli/main.mjs witness` to compare the normal kernel and `build/append-bug.elf` on both boards. Only the replay uses the changed kernel. A clean shutdown is required to save files.
 
 ```sh
 printf 'write note hello\nhalt\n' | node cli/main.mjs shell --wasm --save first.bfs

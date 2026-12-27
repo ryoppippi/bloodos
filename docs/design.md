@@ -98,8 +98,12 @@ The QEMU device list excludes a disk, NIC, monitor and host shares. [The Wasm bo
 
 See [verification](verification.md) for the exact properties tested and unproved assumptions.
 
+### Building an application
+
+Each SDK compilation has its own directory, package, home and Blood database. The Nix [compiler package](../nix/system.nix) certifies Blood's standard library for the Linux ARM64 IR target during packaging. The installed compiler can reuse these read-only proofs in a fresh workspace. Applications still go through their own type and effect checks. Source, application artefacts and test verdicts stay out of the shared compiler store.
+
 ## Console
 
-The page embeds [the board](../machine/src) and [the frontend](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for line editing, ANSI filtering, framing, snapshot sequence numbers and boot records. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
+The page embeds [the board](../machine/src) and [the frontend](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for line editing, ANSI filtering, framing, snapshot sequence numbers, boot records and counterexample replay. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
 
 The terminal accepts printable ASCII, wraps at 512 columns and keeps escape state across packets. A completed line belongs to the host transcript. Clearing the display keeps the editable row and rebooting starts a fresh row. The guest retains control of its command history and editing rules.

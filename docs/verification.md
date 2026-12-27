@@ -6,7 +6,7 @@ nix run .#verify
 
 The [runner](../tools/verify.blood) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
 
-To run a single proof in the development shell, use `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. To run the full set of models use `blood test --engine vm --tag verify`.
+From `guest/` in the development shell, run `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. For all models on one engine, use `blood test --engine vm --tag verify --timeout 180`.
 
 ## What a proof means here
 
@@ -53,14 +53,38 @@ without authorisation and copying one byte into a zero tail must all be caught.
 
 ### A failure the model catches
 
-Suppose file `a` holds one byte. Appending 512 bytes must return
-`.TooLong` and preserve the original byte. In a temporary copy we
-cleared the file size on this error path. `blood check` accepted the
-code. Running `blood test --engine vm -k 'RAM files preserve atomic edits'`
-in `guest/` reported `conform.drift` on `append 512 bytes`, as did the native engine.
-The [file model](../guest/src/files_model_tests.blood) compares the resulting
-directory as well as the return value. Its permanent negative case
-deletes the file on overflow and requires the checker to catch that error.
+File `a` contains one byte. Appending another 512 must return `.TooLong`
+and leave the byte alone. The [file model](../guest/src/files_model_tests.blood)
+checks the return value and the resulting directory. Its permanent negative
+case also requires the checker to detect deletion on overflow.
+
+```sh
+nix build .#witness
+nix run . -- witness
+nix run . -- witness empty
+```
+
+The [build experiment](../tools/witness.blood) copies the guest sources to a
+temporary directory. First it requires the unmodified file model to pass
+on both Blood engines with verdict caching disabled. Then it inserts
+`files.items[i].size = 0` just before the append refusal. This must still
+pass `blood check`. Both engines must now report `conform.drift` for the
+`append 512 bytes` transition. Any other failure stops the build. To
+repeat these checks from the source tree, run `blood run -- build-witness`.
+
+The replay boots the original and the resulting `append-bug.elf` with the
+same keys. In each guest the shell doubles an eight-byte file six times
+and tries to append it to `a`. Both kernels print the same error. The first
+difference is the size printed by `ls`. The subsequent `cat a` distinguishes
+`x` from an empty file. In the `empty` case the result fits exactly and
+the transcripts must agree. The final `PASS` reports a clean shutdown,
+which is possible even when the file contents are wrong.
+
+The [frontend](../frontend/src/witness.blood) checks the transcripts in
+Wasm. The CLI also compares each complete run with QEMU. **Proof** in the
+offline page replays these binaries using the Wasm board. Neither replay
+invokes the compiler or explores the model at runtime. The normal boot,
+lab, demo and SDK use only the unmodified kernel.
 
 ## Effects and ownership
 

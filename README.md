@@ -20,10 +20,24 @@ From a checkout on an Apple silicon Mac or on ARM64 or x86-64 Linux, choose a co
 | `nix run . -- shell --wasm` | Use the WebAssembly CPU in this terminal |
 | `nix run .#web` | Open the self-contained HTML console in the default browser |
 | `nix run . -- lab` | Print a local URL for editing and compiling Blood apps |
+| `nix run . -- witness` | Replay a file model counterexample on both machines |
 | `nix run .#verify` | Check eleven finite models and eight compiler rejections with Blood |
 | `nix build .#release` | Build `result/bloodos.html`, `result/bloodos.zip` and `result/SHA256SUMS` |
 
 **No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, four apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.
+
+## Can a failed write delete a file?
+
+Press **Proof** in the browser, or run these commands.
+
+```sh
+nix run . -- witness
+nix run . -- witness empty
+```
+
+Two copies of the kernel try to append 512 bytes to a file containing `x`. Both report the 512-byte limit. Now look at `ls`. The original kept one byte. A [one-line change](tools/witness.blood) in the second kernel silently left zero. Uncheck **Start with x** to see the exact-fit case. Both guests save all 512 bytes.
+
+The change passes the type checker. During the build, Blood's [file model](docs/verification.md#a-failure-the-model-catches) catches it on both the VM and native engines. The browser replays the failure on two fresh guests without touching your shell. The CLI also checks every serial byte against QEMU.
 
 ## Try the shell
 
@@ -99,7 +113,7 @@ nix build .#proof --no-link     # build only the supplementary Lean checks
 
 The browser checks use fresh headless profiles. The default is Google Chrome in Applications on macOS and Chromium on Linux. Set `CHROME` to override the executable. Run both browser scenarios in a second engine with `nix run .#test-webkit` on macOS or `nix run .#test-firefox` on Linux. The [release checks](docs/release.md) describe the hosts and limits of these tests.
 
-`nix build` puts the launcher, ELF images, Wasm modules, HTML, ZIP and checksums in `result/`. Run `result/bin/bloodos demo` from any directory. The [flake modules](nix) provide separate `image`, `host`, `machine`, `frontend`, `samples`, `sdk`, `web`, `release`, `verify` and `proof` outputs.
+`nix build` puts the launcher, ELF images, Wasm modules, HTML, ZIP and checksums in `result/`. Run `result/bin/bloodos demo` from any directory. The [flake modules](nix) provide separate `image`, `host`, `machine`, `frontend`, `samples`, `sdk`, `web`, `release`, `verify`, `witness`, `proof` and `blood` outputs.
 
 ### Develop with Blood
 
@@ -107,6 +121,7 @@ Use `nix develop` or the supplied direnv configuration. From the repository root
 
 ```sh
 blood run -- demo
+blood run -- witness
 blood run -- build
 blood run -- run --wasm examples/hello.blood
 blood run -- verify
