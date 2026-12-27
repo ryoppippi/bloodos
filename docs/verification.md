@@ -127,10 +127,11 @@ These checks observe particular runs on two software machines. They
 complement the models and cannot establish equivalence for all instructions
 or interleavings.
 
-## Optional arithmetic proofs
+## Supplementary arithmetic proofs
 
-`nix build .#proof --no-link` adds independent Lean 4 proofs. The normal
-build and `nix flake check` use Blood without requiring Lean.
+`nix flake check` runs independent Lean 4 proofs alongside the Blood checks.
+Use `nix build .#proof --no-link` to run them separately. The default
+`nix build` and `nix run .#verify` need no Lean installation.
 
 - [Frames](../proof/frames.md) covers arbitrary 64-bit pool bitmaps and
   proves fresh, disjoint allocations and exact restoration after release.

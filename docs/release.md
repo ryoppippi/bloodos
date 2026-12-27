@@ -23,7 +23,7 @@ nix build .#release --rebuild --no-link
 - For a second engine, run `nix run .#test-webkit` on an Apple silicon Mac or `nix run .#test-firefox` on Linux. Each command downloads its pinned browser on demand and runs both the offline and local lab scenarios. The narrow viewport uses touch input on all engines. Firefox uses its desktop viewport rules at the requested width. These checks do not cover physical phones.
 - `--rebuild` asks Nix to repeat the packaging derivation and compare it with the stored output. For a wider reproducibility check rebuild `.#image` and `.#web` as well. `.#samples` links independently compiled example ELFs. Rebuilding just that collection rechecks its links.
 
-For Linux evaluation from a Mac run `nix flake check --all-systems --no-build`. Evaluation only checks the expressions. Run the commands above on each target system to exercise the binaries. `nix build .#proof --no-link` runs the optional Lean checks.
+For Linux evaluation from a Mac run `nix flake check --all-systems --no-build`. Evaluation only checks the expressions. Run the commands above on each target system to exercise the binaries. Use `nix build .#proof --no-link` to run the Lean checks separately.
 
 ## Host coverage
 
