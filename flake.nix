@@ -100,6 +100,7 @@
             llvm.lld
             llvm.llvm
             pkgs.coreutils
+            pkgs.gawk
           ];
           guestTools = tools ++ [
             pkgs.qemu
@@ -241,6 +242,7 @@
             cp ${samples}/{hello,upper}.elf build/
             cp ${./test/cli.mjs} cli-test.mjs
             cp ${./test/http-app.mjs} http-test.mjs
+            sh ${./test/sdk-contracts.sh}
             node --test cli-test.mjs http-test.mjs
             touch "$out"
           '';

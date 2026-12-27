@@ -1,5 +1,5 @@
 Package {
     name: "kernel"
     src: "src"
-    ffi: Ffi { symbols: ["app_main", "user_call"] }
+    ffi: Ffi { symbols: ["app_main", "app_read", "app_write", "app_time", "app_yield"] }
 }

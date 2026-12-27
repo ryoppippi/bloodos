@@ -1,3 +1,3 @@
-pub fn app() -> u8 needs { Syscall } {
+pub fn app() -> u8 needs { Output } {
     if print("Hello, BloodOS!\n") { 0 } else { 1 }
 }

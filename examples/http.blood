@@ -1,4 +1,4 @@
-priv fn reply(status: [u8], kind: [u8], body: [u8]) -> bool needs { Syscall } {
+priv fn reply(status: [u8], kind: [u8], body: [u8]) -> bool needs { Output } {
     let digits: [u8; 4] = [0; 4]
     let start = digits.len()
     let n = body.len()
@@ -13,7 +13,7 @@ priv fn reply(status: [u8], kind: [u8], body: [u8]) -> bool needs { Syscall } {
         && print("\r\nConnection: close\r\n\r\n") && print(body)
 }
 
-priv fn bad() -> bool needs { Syscall } {
+priv fn bad() -> bool needs { Output } {
     reply("400 Bad Request", "text/plain", "Bad Request\n")
 }
 
@@ -76,7 +76,7 @@ priv fn body_start(data: [u8], start: u64) -> Option<u64> {
     .Some(pos)
 }
 
-priv fn serve(data: [u8]) -> bool needs { Syscall } {
+priv fn serve(data: [u8]) -> bool needs { Output } {
     let .Some(end) = line_end(data, 0) else { return bad() }
     let split = 0u64
     while split < end && token(data[split]) { split += 1 }
@@ -115,7 +115,7 @@ priv fn serve(data: [u8]) -> bool needs { Syscall } {
     reply("200 OK", "text/plain", "Hello, BloodOS!\n")
 }
 
-pub fn app() -> u8 needs { Syscall } {
+pub fn app() -> u8 needs { Input, Output } {
     let data: [u8; 4096] = [0; 4096]
     let used = 0u64
     while true {

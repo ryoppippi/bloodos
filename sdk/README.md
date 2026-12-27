@@ -10,10 +10,12 @@ With Blood 0.0.24, Clang 21 and ld.lld 21 on PATH, run these commands from the r
 The script also accepts absolute paths. Relative paths resolve from the caller's directory. It copies one source into a temporary package, prepends `namespace kernel.app` and a blank line, and builds offline without running the app. Diagnostics therefore count two extra lines. Compilation is not a security sandbox.
 
 ```blood
-pub fn app() -> u8 needs { Syscall } {
+pub fn app() -> u8 needs { Output } {
     if print("Hello, BloodOS!\n") { 0 } else { 1 }
 }
 ```
+
+Declare only the services you use. `Input` supplies `read_byte`, `Output` supplies `print` and `write_byte`, `Clock` supplies `uptime_ms` and `Schedule` supplies `yield_now`. The `Syscall` bundle includes all four. The compiler checks these dependencies through helper calls. The kernel separately limits what any ELF can ask for, including hand-written assembly.
 
 Return a status from 0 to 255. Blood reserves `main` for hosted entry points. Use stack storage and literals. The guest provides no heap or hosted standard library.
 

@@ -19,7 +19,7 @@ mkdir "$project/app"
 cd "$project/app"
 mkdir src build
 cp "$sdk/package.blood" .
-cp "$sdk/api.blood" "$sdk/../src/abi.blood" src/
+cp "$sdk/api.blood" src/
 printf 'namespace kernel.app\n\n' >src/main.blood
 cat "$source_file" >>src/main.blood
 env -i PATH="$PATH" HOME="$project" TMPDIR="$project" BLOOD_DB="$project/db" BLOOD_OFFLINE=1 sh "$sdk/link.sh"
