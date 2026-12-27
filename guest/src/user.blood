@@ -25,6 +25,7 @@ priv fn search() needs { Syscall } {
     }
 }
 
+@derive(Copy)
 priv struct Keyboard {
     live: bool
     cr: bool = false
