@@ -52,8 +52,8 @@
         ./boot.S
         ./user.S
         ./runtime.S
-        ./build.sh
-        ./sdk/compile.sh
+        ./build.nu
+        ./sdk/compile.nu
         ./kernel.ld
         ./user.ld
         ./package.blood
@@ -112,7 +112,7 @@
           image = pkgs.runCommand "bloodos-image" { nativeBuildInputs = tools; } ''
             ${guestSetup}
             cp -R ${guest}/. .
-            sh build.sh
+            nu --no-config-file build.nu
             mkdir -p "$out"
             cp build/kernel.elf build/user.elf "$out/"
           '';
@@ -121,9 +121,9 @@
             ./sdk/package.blood
             ./sdk/start.S
             ./sdk/app.ld
-            ./sdk/build.sh
-            ./sdk/compile.sh
-            ./sdk/link.sh
+            ./sdk/build.nu
+            ./sdk/compile.nu
+            ./sdk/link.nu
             ./runtime.S
             ./src/abi.blood
           ];
@@ -138,7 +138,7 @@
             name = lib.removeSuffix ".blood" (baseNameOf file) + ".elf";
             path = pkgs.runCommand "bloodos-${baseNameOf file}-elf" { nativeBuildInputs = tools; } ''
               ${setup}
-              sh ${sdk}/sdk/build.sh ${file} "$out"
+              nu --no-config-file ${sdk}/sdk/build.nu ${file} "$out"
             '';
           };
           samples = pkgs.linkFarm "bloodos-apps" (map buildExample examples);
@@ -226,7 +226,6 @@
                 ./cli
                 ./web/boot.mjs
                 ./web/vm.mjs
-                ./qemu.sh
               ]
             }/. "$out/"
             cp -R ${sdk}/{sdk,src,runtime.S} "$out/"
@@ -257,7 +256,6 @@
                 (cd bloodos && find . -type f -print0 | sort -z | xargs -0 sha256sum) > manifest
                 mv manifest bloodos/SHA256SUMS
                 find bloodos -type f -exec chmod 644 {} +
-                chmod 755 bloodos/qemu.sh bloodos/sdk/*.sh
                 find bloodos -type f -exec touch -t 198001010000.00 {} +
                 find bloodos -type f | sort | zip -X -9 -q "$out/bloodos.zip" -@
                 (cd "$out" && sha256sum bloodos.html bloodos.zip > SHA256SUMS)

@@ -10,11 +10,11 @@ nix run . -- shell --wasm upper.elf
 
 In the shell, try `echo hello | app > greeting` followed by `cat greeting`. The launcher refuses to replace an existing output file.
 
-With Blood 0.0.24, Clang 21 and ld.lld 21 on PATH, the lower-level build script also works from the extracted archive. It writes to the supplied destination, replacing a previous build.
+With Nushell 0.117, Blood 0.0.24, Clang 21 and ld.lld 21 on PATH, the lower-level build script also works from the extracted archive. It writes to the supplied destination, replacing a previous build.
 
 ```sh
-./sdk/build.sh examples/hello.blood hello.elf
-./sdk/build.sh examples/upper.blood filter.elf
+nu --no-config-file sdk/build.nu examples/hello.blood hello.elf
+nu --no-config-file sdk/build.nu examples/upper.blood filter.elf
 ```
 
 The script also accepts absolute paths. Relative paths resolve from the caller's directory. It copies one source into a temporary package, prepends `namespace kernel.app` and a blank line, and builds offline without running the app. Diagnostics therefore count two extra lines. Compilation is not a security sandbox.

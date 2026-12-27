@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises'
 import { join } from 'node:path'
 import { bootRecord, demoCommands, serialReader } from '../web/boot.mjs'
 import { createMachine } from '../web/vm.mjs'
+import qemuCommand from './qemu.json' with { type: 'json' }
 import { withWorkspace } from './workspace.mjs'
 
 const root = join(import.meta.dirname, '..')
@@ -13,7 +14,7 @@ function withBoot(record, launch) {
   return withWorkspace('bloodos-', (dir, start) => {
     writeFileSync(join(dir, 'boot.bin'), record, { mode: 0o600 })
     // Use a fixed relative name. Commas in a host path delimit QEMU options.
-    const args = [join(root, 'qemu.sh'), kernel, '-device',
+    const args = [...qemuCommand, kernel, '-device',
       'loader,file=boot.bin,force-raw=on,addr=0x41000000']
     return launch(options => start(args, options))
   })

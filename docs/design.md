@@ -16,7 +16,7 @@ Blood kernel + boot.S + runtime.S        Built-ins + user.S + runtime.S
          host terminal                       browser or Node.js
 ```
 
-The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../build.sh) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
+The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../build.nu) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
 
 QEMU loads the kernel directly. [The Wasm loader](../web/vm.mjs) checks the kernel's ELF64 headers, physical ranges and entry point before copying its load segments into a fresh machine. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
 

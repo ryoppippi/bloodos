@@ -3,7 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } fr
 import { join } from 'node:path'
 import { withWorkspace } from './workspace.mjs'
 
-const sdk = join(import.meta.dirname, '../sdk/build.sh')
+const sdk = join(import.meta.dirname, '../sdk/build.nu')
 
 export function readBounded(path, limit) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
@@ -26,7 +26,7 @@ export function readBounded(path, limit) {
 export async function compile(source) {
   return withWorkspace('bloodos-build-', async (dir, start) => {
     writeFileSync(join(dir, 'main.blood'), source, { mode: 0o600 })
-    const { child, stop } = start([sdk, 'main.blood', 'app.elf'], {
+    const { child, stop } = start(['nu', '--no-config-file', sdk, 'main.blood', 'app.elf'], {
       detached: true, stdio: ['ignore', 'ignore', 'pipe'],
       env: { PATH: process.env.PATH, TMPDIR: dir },
     })
