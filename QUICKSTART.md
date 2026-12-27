@@ -20,7 +20,7 @@ Open **Proof** to replay a bug the file model caught during the build. A failed 
 
 ## Terminal
 
-Run these from the extracted directory with Node.js 24. No npm install is needed. If Blood 0.0.24 is also on PATH you can replace `node cli/main.mjs` with `blood run --` in these examples.
+Run these from the extracted directory with Node.js 24. No npm install is needed. If Blood 0.0.24 is also on PATH you can replace `node cli/main.mjs` with `blood run --` in these examples. Run `blood run -- web` to print the path to the bundled page.
 
 ```sh
 node cli/main.mjs shell --wasm build/mandelbrot.elf

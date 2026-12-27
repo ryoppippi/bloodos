@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { Script } from 'node:vm'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
@@ -56,6 +56,11 @@ try {
   const cwd = join(work, 'bloodos')
   verify(cwd)
   checkImages(cwd, release)
+  const task = (...args) => execFileSync('blood', ['run', '--', ...args], { cwd, encoding: 'utf8' })
+  const page = task('web').trim()
+  assert.equal(realpathSync(page), realpathSync(join(cwd, 'build/bloodos.html')))
+  task('build', 'examples/hello.blood', '-o', 'compiled.elf')
+  assert.deepEqual(readFileSync(join(cwd, 'compiled.elf')), readFileSync(join(cwd, 'build/hello.elf')))
   const run = (args, input = '') => execFileSync(process.execPath, ['cli/main.mjs', ...args],
     { cwd, input, encoding: 'utf8', timeout: 30000 })
   run(['demo'])

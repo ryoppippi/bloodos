@@ -104,15 +104,10 @@
               touch "$out"
             '';
         release =
-          pkgs.runCommand "bloodos-release-tests"
-            {
-              nativeBuildInputs = [
-                pkgs.nodejs_24
-                pkgs.qemu
-                pkgs.unzip
-              ];
-            }
+          pkgs.runCommand "bloodos-release-tests" { nativeBuildInputs = developmentTools ++ [ pkgs.unzip ]; }
             ''
+              ${setup}
+              export BLOOD_OFFLINE=1
               node ${../test/release.mjs} ${release}
               touch "$out"
             '';
