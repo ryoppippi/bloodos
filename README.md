@@ -1,6 +1,6 @@
 # BloodOS
 
-A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). Boot the **same kernel ELF** in QEMU or in a browser. A [second Blood program](machine/) emulates the AArch64 board in WebAssembly with no host imports. A [separate Blood module](frontend/src) handles terminal state, keyboard edits, serial frames and boot records. The shell, scheduler, page tables, pipes and applications all run inside the guest.
+A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). Boot the **same kernel ELF** in QEMU or in a browser. Two import-free Wasm modules compiled from Blood provide the [AArch64 board](machine/) and [console](frontend/src). The shell, scheduler, page tables, pipes and applications all run inside the guest.
 
 ```sh
 nix run . -- demo
@@ -90,15 +90,33 @@ Hardware dependencies are visible in function signatures. The app dispatcher can
 ## Build and test
 
 ```sh
+nix build
 nix flake check
 nix run .#test-browser
 nix run .#test-lab
-nix build .#proof --no-link     # optional Lean arithmetic proofs
+nix build .#proof --no-link     # build only the supplementary Lean checks
 ```
 
 The browser checks use fresh headless profiles. The default is Google Chrome in Applications on macOS and Chromium on Linux. Set `CHROME` to override the executable. Run both browser scenarios in a second engine with `nix run .#test-webkit` on macOS or `nix run .#test-firefox` on Linux. The [release checks](docs/release.md) describe the hosts and limits of these tests.
 
-Use `nix develop` or the supplied direnv configuration to work from source. Run `nu --no-config-file run.nu` to build and boot the kernel directly, or `nu --no-config-file build-web.nu` for a local `build/bloodos.html`. See [kernel design](docs/design.md) and [the browser CPU](machine/README.md).
+`nix build` puts the launcher, ELF images, Wasm modules, HTML, ZIP and checksums in `result/`. Run `result/bin/bloodos demo` from any directory. The [flake modules](nix) provide separate `image`, `host`, `machine`, `frontend`, `samples`, `sdk`, `web`, `release`, `verify` and `proof` outputs.
+
+### Develop with Blood
+
+Use `nix develop` or the supplied direnv configuration. From the repository root, `blood run` builds the guest and opens its shell. The [host program](tools/main.blood) also accepts commands after `--`. [Just](justfile) passes its recipes directly to Blood.
+
+```sh
+blood run -- demo
+blood run -- build
+blood run -- run --wasm examples/hello.blood
+blood run -- verify
+blood run -- test
+just --list
+```
+
+`build` regenerates the full offline page in `build/bloodos.html`. `web` prints its path. `test` runs the board, CLI, local server and model tests. `just check` runs `nix flake check`. The [guest](guest/src) has its own package so hosted process and filesystem services never enter the kernel package.
+
+The browser uses JavaScript for Web APIs, DOM updates and the worker. Node handles host I/O, the Wasm runtime and the optional local servers. The build, tests and demo need no Rust toolchain. The [historical comparison](comparison/README.md) obtains one separately. See [kernel design](docs/design.md) and [the browser CPU](machine/README.md).
 
 ## Licence
 

@@ -1,7 +1,7 @@
 import Std
 
 /-!
-# Frame allocation in src/pages.blood
+# Frame allocation in guest/src/pages.blood
 
 The bitmap and its bit operations are 64-bit. Natural numbers represent unsigned
 counts and physical addresses. The guard checks the extra count before adding

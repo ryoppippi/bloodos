@@ -3,7 +3,7 @@
 The [Blood interpreter](src/core.blood) implements the little-endian AArch64 subset used by BloodOS. Run these commands from the repository root in the development shell.
 
 ```sh
-nu --no-config-file machine/build.nu
+blood run -- machine
 (cd machine && blood test --engine vm && blood test --engine native)
 ```
 
@@ -26,6 +26,6 @@ The MMU walks TTBR0_EL1 on every access with T0SZ 25 and a 4 KiB granule. It sup
 
 ## Differential checks
 
-From the repository root, run `nu --no-config-file build-web.nu`, `nu --no-config-file test/qemu.nu` and `nu --no-config-file test/machine.nu`.
+From the repository root, run `blood run -- build`, `blood run -- test-qemu` and `blood run -- test-machine`.
 The tests compare serial output from the same ELF on QEMU and Wasm, including an edit and an IPC round trip.
 A separate exception probe compares the syndrome, return address and fault address for an SVC, five data aborts (including two addresses outside the guest's TTBR0 range) and an instruction abort.

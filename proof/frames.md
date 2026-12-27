@@ -1,6 +1,6 @@
 # What the frame allocator proof covers
 
-[Frames.lean](Frames.lean) models [the allocator](../src/pages.blood). A set bit in
+[Frames.lean](Frames.lean) models [the allocator](../guest/src/pages.blood). A set bit in
 `used` means the corresponding 4 KiB frame is occupied. The proof starts with
 **any** 64-bit word, including a fragmented pool or a completely full one.
 

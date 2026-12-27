@@ -4,7 +4,7 @@
 nix run .#verify
 ```
 
-The [runner](../test/verify.nu) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
+The [runner](../tools/verify.blood) uses Blood 0.0.24 and the pinned `pkg/verify` dependency. It checks that both engines actually executed all eleven tagged models, with the same names, complete results and no cached verdicts. It also asks the compiler to reject eight invalid programs in temporary copies. Each model has a three-minute wall-clock limit so slower builders can finish the 8,320-state pipe check. A timeout or an exhausted exploration budget fails the run. Once the toolchain and package are cached, this needs no guest or external prover.
 
 To run a single proof in the development shell, use `blood test --engine vm -k 'exactly the services'` or replace `vm` with `native`. To run the full set of models use `blood test --engine vm --tag verify`.
 
@@ -19,17 +19,17 @@ passing a random sample cannot satisfy this check.
 
 | Blood model | States | Scope |
 | --- | ---: | --- |
-| [Task table](../src/tasks_model_tests.blood) | 25 | Start with PIDs 1–6, claim through PID 9 and try to reap either service or any issued PID from 7 onwards. Check admission, live set, next PID and free pages. |
-| [Mailbox](../src/ipc_model_tests.blood) | 83 | Interleave five sends per worker, reads, full and empty attempts and one worker replacement. The old PID must never reach the replacement. |
-| [Rotation](../src/schedule_model_tests.blood) | 5 | Vary input readiness at every dispatch. With slot 1 waiting for mail, both always-ready workers at 2 and 7 must run infinitely often. Slot 7 runs within three dispatches. |
-| [Page pool](../src/pages_model_tests.blood) | 65 | One fragmented layout per occupancy, 19 requests per layout. Compare allocations with a linear scan. Release one while keeping another live where space permits. |
-| [ELF](../src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
-| [Mappings](../src/mapping_model_tests.blood) | 2,041 | Use every contiguous extent in the 16-page window, three permission sets and five file lengths. Check table indices, descriptor bits and copy sizes in the actual page plan. |
-| [Boot record](../src/boot_model_tests.blood) | 1,075 | Check a blank header, every single-bit change to a blank or explicit zero-grant header, and each flag value 0–32 paired with each mask 0–16. Compare acceptance and decoded fields. |
-| [App grants](../src/grants_model_tests.blood) | 465 | Decode all 16 explicit masks and classify 29 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
-| [RAM files](../src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
-| [Pipe](../src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
-| [Pipe shutdown](../src/jobs_model_tests.blood) | 199 | Explore 658 choices of read, write, exit and fault across two stages. Check blocking, wake-ups, frame ownership and the waiting shell. |
+| [Task table](../guest/src/tasks_model_tests.blood) | 25 | Start with PIDs 1–6, claim through PID 9 and try to reap either service or any issued PID from 7 onwards. Check admission, live set, next PID and free pages. |
+| [Mailbox](../guest/src/ipc_model_tests.blood) | 83 | Interleave five sends per worker, reads, full and empty attempts and one worker replacement. The old PID must never reach the replacement. |
+| [Rotation](../guest/src/schedule_model_tests.blood) | 5 | Vary input readiness at every dispatch. With slot 1 waiting for mail, both always-ready workers at 2 and 7 must run infinitely often. Slot 7 runs within three dispatches. |
+| [Page pool](../guest/src/pages_model_tests.blood) | 65 | One fragmented layout per occupancy, 19 requests per layout. Compare allocations with a linear scan. Release one while keeping another live where space permits. |
+| [ELF](../guest/src/elf_model_tests.blood) | 162 | One root and 161 two-segment images. Vary flags, entry backing, alignment, overlap and lengths. Check the actual decoder and page permission function. |
+| [Mappings](../guest/src/mapping_model_tests.blood) | 2,041 | Use every contiguous extent in the 16-page window, three permission sets and five file lengths. Check table indices, descriptor bits and copy sizes in the actual page plan. |
+| [Boot record](../guest/src/boot_model_tests.blood) | 1,075 | Check a blank header, every single-bit change to a blank or explicit zero-grant header, and each flag value 0–32 paired with each mask 0–16. Compare acceptance and decoded fields. |
+| [App grants](../guest/src/grants_model_tests.blood) | 465 | Decode all 16 explicit masks and classify 29 operation numbers per mask, including unknowns and high bits. Exit is handled separately by the scheduler. |
+| [RAM files](../guest/src/files_model_tests.blood) | 72 | Eight live directories and nine saved states over two names. Check 514 transitions including overflow, removal, saving and recovery. |
+| [Pipe](../guest/src/pipe_model_tests.blood) | 8,320 | Try reads and writes at every head position and occupancy in two successive laps. Check 16,640 abstract transitions, including return values, against the 64-byte ring. |
+| [Pipe shutdown](../guest/src/jobs_model_tests.blood) | 199 | Explore 658 choices of read, write, exit and fault across two stages. Check blocking, wake-ups, frame ownership and the waiting shell. |
 
 A boot record comes from the trusted launcher. A bit change can produce another valid record, including a legacy record with all services. The model checks how Blood decodes the resulting bytes. It cannot authenticate the sender or determine the original intent.
 
@@ -57,8 +57,8 @@ Suppose file `a` holds one byte. Appending 512 bytes must return
 `.TooLong` and preserve the original byte. In a temporary copy we
 cleared the file size on this error path. `blood check` accepted the
 code. Running `blood test --engine vm -k 'RAM files preserve atomic edits'`
-reported `conform.drift` on `append 512 bytes`, as did the native engine.
-The [file model](../src/files_model_tests.blood) compares the resulting
+in `guest/` reported `conform.drift` on `append 512 bytes`, as did the native engine.
+The [file model](../guest/src/files_model_tests.blood) compares the resulting
 directory as well as the return value. Its permanent negative case
 deletes the file on overflow and requires the checker to catch that error.
 
@@ -72,7 +72,7 @@ address space, a UART write from a pure function and a timer stop with
 only the Clock service. Runtime syscall checks and address translation still apply to
 ELF files regardless of the source language.
 
-The [app dispatcher](../src/grants.blood) has only the Clock effect. It
+The [app dispatcher](../guest/src/grants.blood) has only the Clock effect. It
 routes input and output through the current job. It cannot call the MMIO
 or MMU services. Its runtime policy is supplied by the launcher and does
 not infer privileges from ELF metadata.
@@ -116,7 +116,7 @@ build and `nix flake check` use Blood without requiring Lean.
 - [Pipes](../proof/Pipes.lean) proves FIFO order and bounded arithmetic for
   arbitrary contents of a valid ring, including refilling a freed slot.
 
-The [check](../proof/check.nu) rejects warnings and unexpected axioms. It
+The [check](../tools/lean.blood) rejects warnings and unexpected axioms. It
 [generates Blood tests](../proof/Conformance.lean) from the Lean definitions
 and runs them on both engines in a temporary copy, including descriptor
 comparisons for every pool frame. These examples can reveal drift. The

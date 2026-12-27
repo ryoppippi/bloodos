@@ -16,7 +16,7 @@ Blood kernel + boot.S + runtime.S        Built-ins + user.S + runtime.S
          host terminal                       browser or Node.js
 ```
 
-The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../build.nu) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
+The Nix `image` output contains `kernel.elf` and `user.elf`. [The build](../tools/build.blood) links the shell, echo service and built-in programs together with a fixed entry table. It embeds their raw bytes in the kernel. [The linker](../user.ld) rejects writable globals in this shared image. The [SDK](../sdk/README.md) separately links external applications, which have private data.
 
 QEMU loads the kernel directly. [The Wasm loader](../web/vm.mjs) checks the kernel's ELF64 headers, physical ranges and entry point before copying its load segments into a fresh machine. Both boards pass the same optional record to the guest. The Blood kernel alone parses the attached application's ELF.
 
@@ -64,23 +64,23 @@ Each process owns three translation pages and four stack frames, all scrubbed be
 
 The mask is explicit so an empty list denies all four services while older boot records grant all four. Unknown bits and a non-zero mask without the explicit flag fail validation. The browser boots a candidate in another worker and requires its ELF and snapshot to pass validation before replacing the running session. Passing this check says nothing about whether the program will run to completion.
 
-[The decoder](../src/elf.blood) reads at most the first 1,024 bytes for the ELF and program headers. It accepts static little-endian AArch64 executables with at most four page-aligned load segments inside the application window. Pages cannot overlap. The aligned entry must point to four file-backed bytes in an RX segment. The kernel keeps the load plan and scrubs frames before copying file-backed bytes and installing descriptors for each fresh task. The remaining memory starts at zero. External applications do not map the shared built-in code.
+[The decoder](../guest/src/elf.blood) reads at most the first 1,024 bytes for the ELF and program headers. It accepts static little-endian AArch64 executables with at most four page-aligned load segments inside the application window. Pages cannot overlap. The aligned entry must point to four file-backed bytes in an RX segment. The kernel keeps the load plan and scrubs frames before copying file-backed bytes and installing descriptors for each fresh task. The remaining memory starts at zero. External applications do not map the shared built-in code.
 
 ## Exceptions and scheduling
 
-[boot.S](../boot.S) saves and restores x0–x30, PC, PSTATE, SP_EL0 and TPIDR_EL0. Each task starts with a zero thread pointer. No floating-point or SIMD state is switched. A user SVC transfers control to EL1 with the operation in x0 and two integer arguments in x1 and x2. The result is returned in x0. [The shared ABI](../src/abi.blood) passes scalar values only. There are no user pointers for the kernel to follow.
+[boot.S](../boot.S) saves and restores x0–x30, PC, PSTATE, SP_EL0 and TPIDR_EL0. Each task starts with a zero thread pointer. No floating-point or SIMD state is switched. A user SVC transfers control to EL1 with the operation in x0 and two integer arguments in x1 and x2. The result is returned in x0. [The shared ABI](../guest/src/abi.blood) passes scalar values only. There are no user pointers for the kernel to follow.
 
 The scheduler uses 10 ms guest quanta. The deadline persists across system calls so repeated calls cannot extend a timeslice. A ready task runs until it blocks, yields, exits, faults or exhausts the quantum. A byte makes the console runnable without changing the next slot in the rotation. When every task is blocked on a message or console input, the kernel enables the UART interrupt, checks for a pending byte and waits at EL1 with IRQs masked. The pending interrupt can wake WFI. The kernel disables the UART interrupt before it resumes an EL0 task.
 
 The echo server waits for an IPC packet. A sender either wakes a waiting receiver or appends to a four-entry FIFO. A full queue, an unknown PID or a payload above 32 bits fails without overwriting a message. Process IDs increase independently of slot numbers. A new task never inherits a former occupant's mailbox.
 
-PID 1 owns console input, file operations, app launch, snapshots and worker management. The IPC server and prime search use the built-in syscall paths. [The app dispatcher](../src/grants.blood) sees only the job's streams, a clock service and voluntary yield. External apps cannot enumerate processes, use mailboxes or access the file store by name. Exit is always available. Unknown calls return zero. A request for a withheld service stops the job with a specific status.
+PID 1 owns console input, file operations, app launch, snapshots and worker management. The IPC server and prime search use the built-in syscall paths. [The app dispatcher](../guest/src/grants.blood) sees only the job's streams, a clock service and voluntary yield. External apps cannot enumerate processes, use mailboxes or access the file store by name. Exit is always available. Unknown calls return zero. A request for a withheld service stops the job with a specific status.
 
 The shell can start a prime search, terminate a worker or request a read probe. When the probe faults, the kernel checks the faulting address and the syndrome for an EL0 read permission fault, reclaims the child's pages and resumes the waiting shell. An unexpected fault in a worker ends that worker. A fault in the shell or echo service ends the session. Critical boot failures may power off before a prompt, which the transcript tests treat as failure.
 
 ## Jobs and files
 
-[The shell](../src/pipeline.blood) encodes up to four stage kinds into a single scalar. The kernel checks all the kinds, allocates their address spaces and blocks the shell until the job ends. Each neighbouring pair shares a 64-byte FIFO managed by the kernel. Empty reads and full writes block. A waiting reader can receive a byte directly. Closing a writer wakes readers for EOF after the queue drains. Closing a reader causes pending writes to fail. An error aborts the entire job.
+[The shell](../guest/src/pipeline.blood) encodes up to four stage kinds into a single scalar. The kernel checks all the kinds, allocates their address spaces and blocks the shell until the job ends. Each neighbouring pair shares a 64-byte FIFO managed by the kernel. Empty reads and full writes block. A waiting reader can receive a byte directly. Closing a writer wakes readers for EOF after the queue drains. Closing a reader causes pending writes to fail. An error aborts the entire job.
 
 The first stage reads boot input, literal text or a RAM file. The last produces at most 4,096 bytes. Each stage has the same emission limit, a budget of 1,024 dispatches and a limit of 64 consecutive slices without stream progress. The shell commits `>` or `>>` only after success. The store checks capacity before changing a file. Eight names of 1–16 bytes and values of up to 512 bytes live at EL1. Names accept ASCII letters, digits, dots, underscores and hyphens, excluding `.` and `..`.
 
@@ -100,6 +100,6 @@ See [verification](verification.md) for the exact properties tested and unproved
 
 ## Console
 
-The page embeds [two Blood programs](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for line editing, ANSI filtering, framing, snapshot sequence numbers and boot records. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
+The page embeds [the board](../machine/src) and [the frontend](../frontend/src). The worker runs the virtual CPU. The main thread uses a separate, import-free module for line editing, ANSI filtering, framing, snapshot sequence numbers and boot records. The [browser adapter](../web/frontend.mjs) passes arrays through bounded buffers. It copies each completed record before reusing the buffer. Node loads the same module for the CLI. JavaScript still handles browser events, file pickers, workers, rendering and the lab connection.
 
 The terminal accepts printable ASCII, wraps at 512 columns and keeps escape state across packets. A completed line belongs to the host transcript. Clearing the display keeps the editable row and rebooting starts a fresh row. The guest retains control of its command history and editing rules.

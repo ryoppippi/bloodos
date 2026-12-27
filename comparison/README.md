@@ -11,12 +11,11 @@ Only that checkpoint was implemented twice. The later MMU, page allocator, IPC, 
 Run this from a Git checkout containing the checkpoint.
 
 ```sh
-nix develop --command nu --no-config-file build-web.nu
-nix develop --command nu --no-config-file comparison/run.nu
+nix develop --command blood run -- compare
 nix run .#verify
 ```
 
-The [comparison](run.nu) extracts two commits into temporary directories. The original checkpoint supplies the Blood kernel and shared boot object. The [reference revision](https://github.com/x-ryoppippi/bloodos/tree/d655f49e09859b4246736573cdf15acc4084fe34) supplies the Rust source and its pinned Nix development shell. Only this optional experiment uses that shell. It checks the two guests' output, exception traces and unresolved symbols and saves the artefacts in `build/comparison/`. A shallow checkout needs both commits in its history.
+The [comparison](../tools/comparison.blood) extracts two commits into temporary directories. The original checkpoint supplies the Blood kernel and shared boot object. The [reference revision](https://github.com/x-ryoppippi/bloodos/tree/d655f49e09859b4246736573cdf15acc4084fe34) supplies the Rust source and its pinned Nix development shell. Only this optional experiment uses that shell. It checks the two guests' output, exception traces and unresolved symbols and saves the artefacts in `build/comparison/`. A shallow checkout needs both commits in its history.
 
 ## Observed on Apple silicon
 
@@ -76,15 +75,15 @@ fn write(message: &[u8]) {
 
 ### What changed once the kernel had applications
 
-The strongest reason to keep Blood is the connection between small, explicit interfaces and executable checks. The [app dispatcher](../src/grants.blood) has `needs { Clock }`. One compiler test adds a timer stop to a function with that exact effect. The compiler rejects it because stopping the timer requires `Cpu`. Another checks that a helper cannot read input with `Output` alone. This catches two different mistakes before an image exists.
+The strongest reason to keep Blood is the connection between small, explicit interfaces and executable checks. The [app dispatcher](../guest/src/grants.blood) has `needs { Clock }`. One compiler test adds a timer stop to a function with that exact effect. The compiler rejects it because stopping the timer requires `Cpu`. Another checks that a helper cannot read input with `Output` alone. This catches two different mistakes before an image exists.
 
-The [grant model](../src/grants_model_tests.blood) then asks a different question. Across all 16 explicit masks, does the code that decodes the boot record and classifies a request actually select the expected service? A deliberately added Input grant has to fail the check. The [board tests](../test/apps.mjs) also issue raw instructions that have never passed through Blood's compiler. The kernel must refuse the same calls at run time.
+The [grant model](../guest/src/grants_model_tests.blood) then asks a different question. Across all 16 explicit masks, does the code that decodes the boot record and classifies a request actually select the expected service? A deliberately added Input grant has to fail the check. The [board tests](../test/apps.mjs) also issue raw instructions that have never passed through Blood's compiler. The kernel must refuse the same calls at run time.
 
 These checks are useful at different levels. An effect signature does not constrain imported machine code. Finite exploration depends on the chosen model. Running two machines checks individual examples. Rust could use capability types, a model checker and the same board tests. We did not build that second stack, so only the pre-emption experiment supports a numerical language comparison.
 
 ## What cost more in Blood
 
-- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../sdk/compile.nu) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
+- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../tools/build.blood) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
 - **Runtime assumptions.** The two Blood entry points use `@c_fn(..., signal_safe: true)`. Reachable bounds, shift, division and overflow traps still need explicit handling. [The small runtime](../runtime.S) supplies those traps, `memcpy` and `memset`. Linking will fail if a new live dependency requires an unavailable symbol.
 - **An actual portability failure.** A command parser refactor passed both Blood test engines but left an out-of-line `std.bytes.eq` reference in the guest. The byte-specialised fallback uses SIMD, which the guest context does not save. The shared `same` helper now uses `std.slice.eq<u8>`. Link and execution tests on both machines caught what host-only tests missed.
 

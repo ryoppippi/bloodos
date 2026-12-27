@@ -18,7 +18,7 @@ Open **Lab**, choose `upper.blood`, clear **Input** under **Allowed services** a
 
 ## Terminal
 
-Run these from the extracted directory with Node.js 24. No npm install is needed.
+Run these from the extracted directory with Node.js 24. No npm install is needed. If Blood 0.0.24 is also on PATH you can replace `node cli/main.mjs` with `blood run --` in these examples.
 
 ```sh
 node cli/main.mjs shell --wasm build/mandelbrot.elf

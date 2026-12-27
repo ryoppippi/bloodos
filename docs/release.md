@@ -3,6 +3,7 @@
 Run from a clean checkout with Nix flakes enabled. Building these outputs writes local files. It does not change repository visibility, publish a release or start a persistent listener.
 
 ```sh
+nix build
 nix flake check
 nix run .#verify
 nix run . -- demo
@@ -12,7 +13,7 @@ nix build .#release
 nix build .#release --rebuild --no-link
 ```
 
-- `flake check` runs guest, compiler, model, CPU, differential, CLI and unpacked archive checks for the host system. The CLI tests include interrupting an active build or QEMU session and repeatedly reusing all eight files after a refused append.
+- `flake check` checks formatting, host tools, guest code, compiler rejections, finite models, Lean proofs, both Wasm modules, board equivalence, the CLI and the unpacked archive for the host system. The CLI tests include interrupting an active build or QEMU session and repeatedly reusing all eight files after a refused append.
 - `verify` reruns the Blood models on both engines without using previous verdicts. See [what each proof covers](verification.md).
 - `demo` compares the complete serial transcripts, including the final `PASS`. A successful run prints the guest transcript on stdout and the number of matching bytes on stderr.
 - The Chrome checks use fresh profiles. One blocks network access and opens the generated file. The other tests the loopback bridge and lab, including an actual compiler rejection followed by a successful ARM64 build. It runs the downloaded ELF in QEMU and takes a [file from the browser to QEMU and back](snapshots.md#from-the-browser-to-qemu-and-back). On macOS the default browser binary is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Linux uses pinned Chromium and a font configuration for headless machines. Set `CHROME` to use another installation.
