@@ -1,0 +1,46 @@
+# Checking a BloodOS build
+
+Run from a clean checkout with Nix flakes enabled. Building these outputs writes local files. It does not change repository visibility, publish a release or start a persistent listener.
+
+```sh
+nix flake check
+nix run .#verify
+nix run . -- demo
+nix run .#test-browser
+nix run .#test-lab
+nix build .#release
+nix build .#release --rebuild --no-link
+```
+
+- `flake check` runs guest, compiler, model, CPU, differential, CLI and unpacked archive checks for the host system.
+- `verify` reruns the Blood models on both engines without using previous verdicts. See [what each proof covers](verification.md).
+- `demo` compares the complete serial transcripts, including the final `PASS`. A successful run prints the guest transcript on stdout and the number of matching bytes on stderr.
+- The Chrome checks use fresh profiles. One blocks network access and opens the generated file. The other tests the loopback bridge and lab, including an actual compiler rejection followed by a successful ARM64 build. On macOS the default browser binary is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Set `CHROME` to use another installation.
+- `--rebuild` asks Nix to repeat the packaging derivation and compare it with the stored output. For a wider reproducibility check rebuild `.#image`, `.#samples` and `.#web` as well.
+
+For Linux evaluation from a Mac run `nix flake check --all-systems --no-build`. Evaluation only checks the expressions. Run the host checks on each architecture before claiming runtime support there. `nix build .#proof --no-link` runs the optional Lean checks.
+
+## Artefacts
+
+| Path | Contents |
+| --- | --- |
+| `result/bloodos.html` | One offline page, including the kernel, emulated board, guest applications, example sources and third-party notices |
+| `result/bloodos.zip` | The page, prebuilt ELFs, Wasm module, Node launcher, SDK, notices and [quick start](../QUICKSTART.md) |
+| `result/SHA256SUMS` | Digests for the two files above |
+
+The ZIP uses a sorted file list and fixed timestamps. The extracted directory has a second manifest for its contents. Verify both on macOS with the following commands. Use a new temporary directory for the extracted copy.
+
+```sh
+(cd result && shasum -a 256 -c SHA256SUMS)
+work=$(mktemp -d)
+unzip -q result/bloodos.zip -d "$work"
+(cd "$work/bloodos" && shasum -a 256 -c SHA256SUMS && node cli/main.mjs demo)
+```
+
+The checksums let you detect accidental changes. They do not establish who produced a file. The archive omits build logs, terminal recordings, user snapshots, compiler binaries and host configuration.
+
+## Before a public release
+
+Review the full history for material that should remain private. Confirm the project's licence and review the [third-party notices](../web/THIRD_PARTY_NOTICES.txt). These notices apply to the named components. They do not select a licence for BloodOS. Keep snapshots and transcripts private unless their contents have been reviewed.
+
+Use a copy of the generated offline file for a static demo. The lab and HTTP bridge are local development tools. Neither belongs on a public network. See [host boundaries](design.md#host-boundaries).

@@ -1,78 +1,101 @@
 # BloodOS
 
-A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). One kernel boots on QEMU's `virt` board and on a small AArch64 interpreter compiled to WebAssembly. Both run the same EL0 shell, worker processes and IPC service.
-
-## Try it
-
-On an Apple silicon Mac with Nix flakes enabled, run either command from the checkout.
+A small ARM64 operating system written in [Blood](https://github.com/anomalyco/blood). Boot the **same kernel ELF** in QEMU or in a browser. A custom AArch64 interpreter runs in WebAssembly. The shell, scheduler, page tables, pipes and applications all run inside the guest.
 
 ```sh
-nix run .        # fresh QEMU guest in this terminal
-nix run .#web    # open the offline console in the default browser
+nix run . -- demo
 ```
 
-The first build downloads pinned tools. There is no guest disk, shared folder or network interface. Each boot starts with fresh RAM. Use `halt` to power off, or press Ctrl+D at an empty prompt. Ctrl+C cancels the current input. Ctrl+U erases the line.
+This runs an ARM64 Mandelbrot program, pipes text between processes, faults a disposable process and checks the free page count. It boots both machines and compares every serial byte through shutdown. The browser's **Demo** button runs the same commands and leaves the shell open.
 
-To get a portable copy, run `nix build .#web` and copy `result/bloodos.html` anywhere. The HTML contains the virtual CPU and the actual ARM64 ELF. Open it directly in a browser with WebAssembly and Web Workers. It needs no server, account or network connection. `nix run .#web -- --path` prints the generated file's location without opening it.
+![BloodOS drawing the Mandelbrot set, running a pipeline and surviving a denied kernel read](docs/demo.png)
 
-### First session
+## Boot it
 
-Try these lines one at a time in a fresh guest.
+From a checkout on an Apple silicon Mac with Nix flakes enabled, choose a command. The first build downloads the pinned toolchain.
+
+| Command | Result |
+| --- | --- |
+| `nix run .` | Start a fresh QEMU shell in this terminal |
+| `nix run . -- shell --wasm` | Use the WebAssembly CPU in this terminal |
+| `nix run .#web` | Open the self-contained HTML console in the default browser |
+| `nix run . -- lab` | Print a local URL for editing and compiling Blood apps |
+| `nix run .#verify` | Check ten finite models and eight compiler rejections with Blood |
+| `nix build .#release` | Build `result/bloodos.html`, `result/bloodos.zip` and `result/SHA256SUMS` |
+
+**No Nix on the target machine?** Copy the HTML file and open it directly. It includes the CPU, kernel, four apps and their sources. No server or network connection is required. The [portable ZIP](QUICKSTART.md) also runs prebuilt apps in a terminal with Node.js 24. To locate just the page use `nix run .#web -- --path`.
+
+## Try the shell
 
 ```text
-write note hello from Blood
 run
 ps
-ps
-mem
+echo a small OS | upper > note
+cat note
+cat note | wc -w
 ipc 42
 fault
-cat note
+mem
 kill 3
 mem
 halt
 ```
 
-PID 1 is your shell. PID 2 echoes messages. The first prime search gets PID 3. Run `ps` twice to see its slice count and most recently reported prime change. `fault` creates a disposable EL0 task that attempts to read the kernel entry. The MMU denies the read, the kernel reclaims the task's pages, and the shell and prime search survive. After `kill 3` the free page count goes from 43 back to 50.
+In a fresh guest, PID 1 is the shell, PID 2 echoes messages and PID 3 is your prime search. Run `ps` twice to see its progress. The `fault` command starts a child that tries to read kernel memory. The MMU denies the read and the kernel reclaims the child's pages. Your prime search keeps running. Stopping it returns seven more pages, leaving 50 of 64 free.
 
-| Command | What it does |
-| --- | --- |
-| `help`, `echo TEXT` | List commands or print text |
-| `run`, `run primes` | Start a prime search in its own address space |
-| `ps`, `kill PID` | Inspect processes or stop a worker |
-| `mem`, `uptime` | Show the free frame count or guest elapsed milliseconds |
-| `ipc [N]` | Round-trip an unsigned 32-bit number through PID 2. The default is 42 |
-| `fault` | Check a real permission fault in a child process |
-| `write NAME TEXT`, `cat NAME`, `ls`, `rm NAME` | Work with files held in the shell's own RAM |
-| `halt` | Reclaim the guest's task pages and power off |
+Use `help` for the command list. Ctrl+U erases the line, Ctrl+C cancels it and Ctrl+D at an empty prompt powers off. The shell accepts 96 printable ASCII bytes per line. Up to four processes can exchange bytes through bounded pipes. Use `<` to read a RAM file, `>` to replace it or `>>` to append. A failed pipeline leaves the destination intact.
 
-The shell accepts up to 96 printable ASCII bytes per line. It holds eight files of up to 80 bytes each. The command, name and text together must also fit on one line. File names allow 1–16 ASCII letters, digits, dots, underscores and hyphens, excluding `.` and `..`. There are no directories. The browser retains its visible transcript across a reboot until you clear it. Guest files and processes do not survive.
+### Take files with you
 
-## What runs where
-
-- [Kernel](src/kernel.blood) and [scheduler](src/schedule.blood) run at EL1. Blood handles the page pool, page tables, process lifetime, scheduling, system calls, queues and device policy. [Assembly](boot.S) handles entry, privileged instructions and register saves.
-- [Applications](src/user.blood) run at EL0. Every task has a private stack at the same virtual address. The shared program image is read-only. Each message carries a kernel-supplied sender ID and one 32-bit value.
-- [Browser machine](machine) is a Rust implementation of the AArch64 subset used here. The host passes bytes to and from a virtual PL011 UART. All command parsing and responses come from the guest. The browser clock counts virtual work and stops when the processor is waiting for input.
-- [Rust comparison](comparison/README.md) rebuilds the same initial timer experiment in both languages. Blood made hardware dependencies explicit. Rust made freestanding compilation easier.
-
-BloodOS is a teaching kernel with a fixed set of programs. It has no Linux ABI, external executable loader, persistent storage or general-purpose host sandbox. The browser CPU implements only the instructions, translation regime and devices the guest needs. See [design and limits](docs/design.md) for the memory map, call boundary and failure behaviour.
-
-## Develop and test
+Each boot starts with empty RAM unless you restore a [snapshot](docs/snapshots.md). Eight files of up to 512 bytes fit in the directory. Save to a new path on a clean halt, or choose **Save RAM** in the browser. Load that same `.bfs` file in **Lab** or from the terminal.
 
 ```sh
-nix develop
-./run.sh                  # build the current sources and boot QEMU
-./build-web.sh            # write build/bloodos.html
-./comparison/run.sh       # needs the Git history of the initial checkpoint
+printf 'write note saved from QEMU\nhalt\n' | nix run . -- shell --save first.bfs
+printf 'cat note\nhalt\n' | nix run . -- shell --wasm --restore first.bfs
 ```
 
-The checkout also has a direnv entry for the same development shell. The pinned toolchain includes Blood 0.0.24, LLVM 21, QEMU, Node and Rust with the Wasm and bare-metal targets. Rust is outside the kernel build.
+## Run a Blood program
+
+```blood
+pub fn app() -> u8 needs { Output } {
+    if print("Hello, BloodOS!\n") { 0 } else { 1 }
+}
+```
+
+```sh
+nix run . -- run --allow Output examples/hello.blood
+printf 'one ELF\n' | nix run . -- run --wasm examples/upper.blood
+nix run . -- build examples/upper.blood -o upper.elf
+nix run . -- shell upper.elf
+```
+
+In that last shell, type `echo hello | app | wc -c`. The answer is `6`, including the newline. The [SDK](sdk/README.md) links static ARM64 executables. Each run gets private code, data and stack pages.
+
+The compiler checks `needs` through helper calls. Try adding `read_byte()` to the greeting with only `Output` declared. The local lab shows the compiler's `service_wiring` diagnostic. To see the runtime check, run [the uppercase filter](examples/upper.blood) with only `Output` allowed. The guest reports `Input denied.` even for a prebuilt ELF.
+
+### Serve one request per boot
+
+```sh
+nix run . -- serve --port 8080 --allow Input,Output
+```
+
+In a second terminal, try `curl http://127.0.0.1:8080/health` or `curl --data 'hello' http://127.0.0.1:8080/upper`. A loopback bridge forwards a bounded request to [an HTTP app written in Blood](examples/http.blood) inside a fresh Wasm machine. The guest has no network device or outbound socket API. Stop the bridge with Ctrl+C.
+
+## Why Blood?
+
+Hardware dependencies are visible in function signatures. The app dispatcher can read a clock without acquiring the ability to stop the timer. Page allocation and scheduling decisions need no hardware services, so the same code can run under Blood's model checker. [The Rust comparison](comparison/README.md) rebuilds the same initial pre-emption experiment in both languages and explains where Rust's bare-metal support helped.
+
+[Verification](docs/verification.md) describes each model, the properties it checks and the limits of the result. The models cover selected finite domains. BloodOS is an experimental, single-core system. It has its own ABI, no Linux compatibility, no shared host filesystem and no persistent disk. Use trusted programs and source code. Neither the compiler nor the launcher is a hardened sandbox for hostile input.
+
+## Build and test
 
 ```sh
 nix flake check
 nix run .#test-browser
+nix run .#test-lab
+nix build .#proof --no-link     # optional Lean arithmetic proofs
 ```
 
-The flake checks run the Blood suite on the native and VM engines, check two compiler rejections, boot a scripted QEMU session, inspect exception traces, run Rust CPU tests and compare the Wasm guest with QEMU. The browser test uses a separate offline headless profile. On macOS it looks for Google Chrome in Applications. Set `CHROME` to override the executable. The test writes screenshots under `build/`. It also exercises the touch layout in Chromium emulation.
+The browser checks use separate headless profiles. On macOS they look for Google Chrome in Applications. Set `CHROME` to override the executable. Apple silicon macOS is the tested host. Linux ARM64 and x86-64 flake outputs are evaluated separately.
 
-Apple silicon macOS is the tested host. The Linux ARM64 and x86-64 outputs have been evaluated. Runtime tests on those two hosts are still outstanding.
+Use `nix develop` or the supplied direnv configuration to work from source. Run `./run.sh` to build and boot the kernel directly, or `./build-web.sh` for a local `build/bloodos.html`. See [kernel design](docs/design.md), [the browser CPU](machine/README.md) and [release checks](docs/release.md).
