@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { bootRecord, serialReader } from '../web/boot.mjs'
 import { session } from './session.mjs'
@@ -51,6 +52,16 @@ test('a survivor can fork again and freeing the last board discards its RAM', ()
   assert.match(out, /\| blood> cat x\n\| two\n/)
   assert.match(out, /\| blood> cat x\n\| File not found\.\n/)
   assert.match(out, /50\/64 pages free/)
+})
+
+test('a board window stays private while suspended and after its slot is reused', () => {
+  const program = readFileSync('build/pages.elf')
+  const record = bootRecord({ program, input: Buffer.of(10), allow: ['Input'] })
+  const keys = 'nest\rwrite flag inner\r\x1aapp\rnest 3\rcat flag\r\x1akill 3\rapp\rmem\rhalt\r'
+  const log = session(record, keys, nested).toString()
+  assert.equal(log.match(/^Application fault\.$/gm)?.length, 2)
+  assert.match(log, /\| blood> cat flag\n\| inner\n/)
+  assert.match(log, /50\/64 pages free/)
 })
 
 test('live exports stay with the outer shell while a board owns the prompt', () => {

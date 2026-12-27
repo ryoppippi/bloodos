@@ -247,7 +247,7 @@ test('reused tasks start with clean thread pointers, data and multi-page BSS', (
 test('external tasks cannot modify text, execute data or access protected memory and counters', () => {
   const program = readFileSync('build/pages.elf')
   const probes = ['text write', 'data fetch', 'stack fetch', 'boot record', 'shared code',
-    'stack guard', 'physical time', 'virtual time', 'WFI']
+    'stack guard', 'physical time', 'virtual time', 'WFI', 'board window', 'board pool', 'board image']
   for (const [i, name] of probes.entries()) {
     const record = bootRecord({ program, input: Buffer.of(i + 1), allow: ['Input'] })
     const log = session(record, 'app\rmem\ripc 7\rhalt\r').toString()

@@ -21,6 +21,12 @@ _start:
     b.eq read_virtual
     cmp x0, #9
     b.eq wait_irq
+    cmp x0, #10
+    b.eq read_board
+    cmp x0, #11
+    b.eq read_pool
+    cmp x0, #12
+    b.eq read_monitor
     mrs x3, tpidr_el0
     cbnz x3, failed
     mov x3, #0x55000000000000
@@ -69,6 +75,15 @@ read_boot:
     b read
 read_shared:
     mov x2, #0x40200000
+    b read
+read_board:
+    mov x2, #0x42000000
+    b read
+read_pool:
+    mov x2, #0x40800000
+    b read
+read_monitor:
+    mov x2, #0x40300000
     b read
 read_guard:
     mov x2, #0x40600000
