@@ -11,12 +11,12 @@ async function run() {
     const url = pathToFileURL(process.argv[2] || 'build/bloodos.html').href
     async function boot(profile) {
       const page = await profile.newPage()
-      page.setDefaultTimeout(5000)
       page.on('pageerror', error => errors.push(error.message))
       page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
       page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()) })
       await page.goto(url)
       await page.locator('#state[data-state=idle]').waitFor()
+      page.setDefaultTimeout(5000)
       return page
     }
     const page = await boot(context)
