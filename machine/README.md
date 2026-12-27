@@ -7,6 +7,10 @@ blood run -- machine
 (cd machine && blood test --engine vm && blood test --engine native)
 ```
 
+## Running inside BloodOS
+
+The [monitor](../nest/monitor.blood) uses the same CPU, integer instructions, loader, memory and device code in an ARM64 user task. The outer scheduler can suspend that task and [fork its CPU and RAM](../docs/design.md#forking-a-running-os). The Wasm entry points and the host's JavaScript adapter are absent from that task.
+
 ## Host interface
 
 [The JavaScript adapter](../web/vm.mjs) creates a fresh WebAssembly instance and initialises the Blood runtime. It allocates the [board state](src/state.blood) and 32 MiB of initially zeroed guest RAM in the module’s memory. The [Blood loader](src/loader.blood) accepts a little-endian ARM64 executable with up to 128 program headers and a total file size of at most 32 MiB. It validates every segment and requires an aligned entry in file-backed executable code before it writes any guest memory. It rejects overlaps between load segments and with a supplied boot record. It copies segment data at offset `p_paddr - 0x40000000`, clears the rest of each segment and copies the record to offset `0x01000000`.

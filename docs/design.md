@@ -28,6 +28,23 @@ The browser worker runs bounded batches and stops scheduling batches on an idle 
 
 BloodOS implements its own kernel interface. The browser CPU enters EL1, returns to EL0, delivers device interrupts and consults the page tables built by Blood. The unchanged kernel owns all four operations. This limits compatibility to the supported machine and its syscall ABI. Existing Linux programs such as Bash cannot run here.
 
+## Forking a running OS
+
+The process called `board` runs [the same CPU interpreter](../machine/src/core.blood) used by the Wasm build. Here it is compiled to freestanding ARM64 code and runs at EL0. Its [monitor](../nest/monitor.blood) loads a second kernel into 18 MiB of virtual RAM. The inner kernel runs at the interpreter's virtual EL1 and schedules its own EL0 tasks, with its own clock, interrupt controller, UART and page tables. The outer kernel sees one user process.
+
+The build links `core.elf` first. It contains the normal kernel and built-ins. It then embeds that image in the monitor and links the monitor into the outer `kernel.elf`. Only the outer image has a monitor, so a second `nest` inside the board reports that no further board is available. No attached application, boot record or outer files are passed in.
+
+### The instant of the fork
+
+1. The outer shell owns the physical UART. It forwards keys and waits for the board to ask for another byte. Ctrl+Z leaves the board suspended at that boundary. The shell can still export its own files while an inner prompt is active.
+2. `fork PID` accepts only a suspended board. The [kernel](../guest/src/board.blood) allocates another process with its own translation tables, copies the saved ARM64 registers and copies the four stack pages that hold the interpreter's CPU and serial state. The unfinished command lives in the inner shell's memory.
+3. Both sets of nine RAM descriptors become read-only. The first write to a frozen block traps to the outer EL1. The [handler](../guest/src/board_memory.blood) checks the exception class, write permission fault and address. If the peer still uses the block, it copies 2 MiB to a free block. A sole owner can reuse its block. The kernel installs the writable mapping for this process and retries the instruction.
+4. `ps` counts physical blocks that both maps still reference. After the `twins` writes, each board reports `7/9 shared`. Two private copies account for the extra 4 MiB. Stopping either process makes the survivor the sole owner of all its blocks.
+
+The physical pool has eleven blocks. The two spare blocks cover the two regions that the current inner kernel changes after the fork. If a write needs a third private copy while all blocks are occupied, the kernel stops the writer and preserves the peer. A new board clears its RAM before boot. The normal `mem` counter covers only the small-frame pool.
+
+A detached board stays frozen until `nest PID` resumes it. If the inner kernel powers off, the monitor returns any prefetched byte to the outer shell. Ctrl+D at an empty prompt shuts down the foreground OS. The [shell demonstration](../guest/src/boards.blood) sends the same keys through these calls and waits for the inner CPU to reach its input wait before forking. Shutting down the outer OS discards all its boards.
+
 ## Boot and isolation
 
 At reset, the entry assembly masks interrupts, installs the EL1 stack and exception vectors, and calls Blood. The kernel creates translation tables and tests a pair of non-yielding EL0 loops. Each stores its label at the same virtual stack address in a different address space, then checks the saved label against its thread pointer on every iteration. Six physical timer interrupts must produce `ABABAB`, with a counter increasing at each resumption. A final probe must take a data abort reading the kernel entry. These checks run before the shell starts.
@@ -38,12 +55,16 @@ At reset, the entry assembly masks interrupts, installs the EL1 stack and except
 | `0x09000000` | PL011 console | EL1 device |
 | `0x40000000` | Base of 32 MiB board RAM | Only selected regions mapped |
 | `0x40080000` | Kernel entry, constants, writable data and 128 KiB stack | EL1, code read-only, writable pages execute-never |
-| `0x40200000` | Built-in image | Built-in tasks only, EL0 read and execute, privileged execution disabled |
+| `0x40200000` | Shell and built-in image | Built-in tasks only, EL0 read and execute, privileged execution disabled |
+| `0x40300000` | Board monitor and embedded core ELF | Same executable block as the built-ins |
 | `0x40400000` | Pool of 64 physical 4 KiB frames | EL1 alias, execute-never |
 | `0x40500000` | Kernel translation tables | EL1 only |
 | `0x40600000`–`0x40603fff` | Per-task virtual stack | EL0 read and write, execute-never |
 | `0x40700000`–`0x4070ffff` | Private application window | EL0 R, RX or RW per segment, privileged execution disabled |
+| `0x40800000`–`0x40ffffff` | First four physical blocks for boards | EL1 identity mapping, execute-never |
 | `0x41000000` | Host-supplied boot record | EL1 read-only, execute-never |
+| `0x41200000`–`0x41ffffff` | Remaining seven physical blocks for boards | EL1 identity mapping, execute-never |
+| `0x42000000`–`0x431fffff` | 18 MiB virtual RAM per board | Board task only, EL0 read or read/write, execute-never |
 
 Each process owns three translation pages and four stack frames, all scrubbed before reuse. Switching TTBR0 invalidates stale translations because all tasks use ASID 0. `mem` reports only the 64-frame pool. The shell and IPC server together use 14 frames. An external app needs up to 16 more pages. Admission requires enough frames and enough of the eight task slots. A failed pipeline launch rolls back all reservations made for its stages.
 

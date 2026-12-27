@@ -14,6 +14,8 @@ An ordinary boot starts with empty RAM. A snapshot contains file data in
 plain text or binary, including any private input you chose to save. It
 excludes executable images, processes and the console history.
 
+A [nested board](design.md#forking-a-running-os) has a separate RAM directory. **Save RAM** always exports the outer directory, even when the foreground prompt belongs to a nested board. Suspended CPUs and their files disappear when the outer OS shuts down.
+
 ## From the browser to QEMU and back
 
 In the browser, type `write note browser` and choose **Save RAM**. In a

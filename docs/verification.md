@@ -110,10 +110,23 @@ the serial output and assert the expected behaviour. The
 [page fixture](../test/pages.S) dirties 8,193 bytes across three pages,
 then checks every byte after a second launch. It also verifies a fresh thread pointer and its preservation across a yield. The timer check compares two different thread pointers across pre-emption. Other entry paths attempt a
 write to code, instruction fetches from data and stack, reads from the
-boot record, built-in image and stack guard, two counter reads and WFI.
+boot record, built-in image, stack guard, board monitor, physical board pool and a board's virtual RAM window, two counter reads and WFI.
 Each must fault while free-page reporting and IPC remain available. The
 [exception fixture](../machine/exceptions.S) separately checks the
 syndromes and return addresses for selected faults.
+
+The [nested board tests](../test/nest.mjs) fork inside an unfinished command
+and compare every serial byte on QEMU and Wasm. The QEMU interrupt log must
+also contain four lower-EL write permission faults, two in each of blocks
+0 and 2. This distinguishes the observed behaviour from copying the entire
+machine up front. The first writer copies the shared blocks. The second
+still faults on its read-only descriptors but can keep the originals.
+Tests also cover termination, a second fork, a clean boot after reuse and
+numbered snapshot requests while the inner shell holds a partial line.
+
+The fork model above checks block selection in a finite domain. These
+machine runs exercise the fault handler, register copies and page tables
+that the model leaves out.
 
 The [CLI tests](../test/cli.mjs) compile one Blood app per service with only
 that effect declared. For each app they try all 16 grant lists through
