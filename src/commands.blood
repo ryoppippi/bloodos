@@ -66,6 +66,11 @@ priv fn test_access() needs { Syscall } {
 
 priv fn show_status(status: u64) needs { Syscall } {
     if status == kernel.abi.BAD_IMAGE { write("Invalid application ELF.\n") }
+    else if status == kernel.abi.MISSING { write("File not found.\n") }
+    else if status == kernel.abi.BAD_NAME { write("Use 1-16 letters, digits, . - _\n") }
+    else if status == kernel.abi.TOO_LONG { write("Limit is 512 bytes per file.\n") }
+    else if status == kernel.abi.FULL { write("All 8 file slots are in use.\n") }
+    else if status == kernel.abi.BAD_PIPE { write("Invalid pipeline. Try help.\n") }
     else if status == kernel.abi.NO_APP { write("No application loaded.\n") }
     else if status == kernel.abi.NO_SPACE { write("Not enough free pages or slots.\n") }
     else if status == kernel.abi.FAULTED { write("Application fault.\n") }
@@ -78,9 +83,7 @@ priv fn show_status(status: u64) needs { Syscall } {
     }
 }
 
-priv fn launch() needs { Syscall } {
-    let status = Syscall.call(kernel.abi.EXEC, 0, 0) & 0xffff
-    if status != 0 { show_status(status); return }
+priv fn print_output() needs { Syscall } {
     let last = 10u64
     for i in 0..4096u64 {
         let byte = Syscall.call(kernel.abi.OUTPUT, i, 0)
@@ -92,13 +95,24 @@ priv fn launch() needs { Syscall } {
     if last != 10 { write("\n") }
 }
 
-priv fn list_files(files: Files) needs { Syscall } {
+priv fn request_file(op: u64, name: [u8]) -> u64 needs { Syscall } {
+    if !kernel.abi.valid_name(name) { return kernel.abi.BAD_NAME }
+    let words: [u64; 2] = [0; 2]
+    for i in 0..name.len() { words[i / 8] |= name[i].to_u64() << ((i % 8) * 8) }
+    Syscall.call(op, words[0], words[1])
+}
+
+priv fn list_files() needs { Syscall } {
     let empty = true
-    for item in files.items {
-        if item.length == 0 { continue }
-        write(item.name[..item.length])
+    for i in 0..8u64 {
+        if Syscall.call(kernel.abi.FILENAME, i, 0) == 0 { continue }
+        for j in 0..16u64 {
+            let byte = Syscall.call(kernel.abi.FILENAME, i, j)
+            if byte == 0 { break }
+            let _ = Syscall.call(kernel.abi.WRITE, byte, 0)
+        }
         write("  ")
-        number(item.size)
+        number(Syscall.call(kernel.abi.FILESIZE, i, 0))
         write(" B\n")
         empty = false
     }
@@ -112,18 +126,20 @@ priv fn word_end(text: [u8]) -> u64 {
     text.len()
 }
 
-priv fn save_file(mut files: Files, args: [u8]) needs { Syscall } {
-    let end = word_end(args)
-    let start = if end == args.len() { end } else { end + 1 }
-    match store(mut files, args[..end], args[start..]) {
-        .Saved => write("Saved in RAM.\n")
-        .Invalid => write("Use 1-16 letters, digits, . - _\n")
-        .TooLong => write("Limit is 80 bytes per file.\n")
-        .Full => write("All 8 file slots are in use.\n")
-    }
+priv fn stage(text: [u8]) needs { Syscall } {
+    let _ = Syscall.call(kernel.abi.STAGE, kernel.abi.EOF, 0)
+    for c in text { let _ = Syscall.call(kernel.abi.STAGE, c.to_u64(), 0) }
 }
 
-priv fn command(mut files: Files, line: [u8]) -> bool needs { Syscall } {
+priv fn save_file(args: [u8]) needs { Syscall } {
+    let end = word_end(args)
+    let start = if end == args.len() { end } else { end + 1 }
+    stage(args[start..])
+    let status = request_file(kernel.abi.STORE, args[..end])
+    if status == 0 { write("Saved in RAM.\n") } else { show_status(status) }
+}
+
+priv fn command(line: [u8]) -> bool needs { Syscall } {
     let end = word_end(line)
     let start = if end == line.len() { end } else { end + 1 }
     let name = line[..end]
@@ -144,16 +160,17 @@ priv fn command(mut files: Files, line: [u8]) -> bool needs { Syscall } {
         write("cat F        read a file\n")
         write("rm F         remove a file\n")
         write("halt         power off\n")
-    } else if same(line, "app") { launch() }
-    else if same(line, "ls") { list_files(files) }
-    else if same(name, "write") { save_file(mut files, args) }
+    } else if same(line, "app") {
+        let status = Syscall.call(kernel.abi.EXEC, 0, 0) & 0xffff
+        if status == 0 { print_output() } else { show_status(status) }
+    } else if same(line, "ls") { list_files() }
+    else if same(name, "write") { save_file(args) }
     else if same(name, "cat") {
-        if lookup(files, args) is .Some(i) {
-            write(files.items[i].data[..files.items[i].size])
-            write("\n")
-        } else { write("File not found.\n") }
+        let status = request_file(kernel.abi.FETCH, args)
+        if status == 0 { print_output() } else { show_status(status) }
     } else if same(name, "rm") {
-        if !unlink(mut files, args) { write("File not found.\n") }
+        let status = request_file(kernel.abi.REMOVE, args)
+        if status != 0 { show_status(status) }
     } else if same(line, "ps") { show_tasks() }
     else if same(line, "fault") { test_access() }
     else if same(line, "run") || same(line, "run primes") { start_worker() }

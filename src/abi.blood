@@ -30,9 +30,25 @@ pub const PRIMES: u64 = 3
 pub const PROBE: u64 = 4
 
 pub const APP: u64 = 5
+pub const UPPER: u64 = 6
+pub const LOWER: u64 = 7
+pub const WC: u64 = 8
+pub const COPY: u64 = 9
+pub const BYTES: u64 = 10
+pub const WORDS: u64 = 11
+pub const LINES: u64 = 12
+
 pub const EXEC: u64 = 15
 pub const BATCH: u64 = 16
 pub const OUTPUT: u64 = 17
+pub const STAGE: u64 = 18
+pub const FILENAME: u64 = 19
+pub const FILESIZE: u64 = 20
+pub const FETCH: u64 = 21
+pub const STORE: u64 = 22
+pub const APPEND: u64 = 23
+pub const REMOVE: u64 = 24
+pub const SNAPSHOT: u64 = 25
 pub const EOF: u64 = 256
 
 pub const BAD_IMAGE: u64 = 256
@@ -41,3 +57,20 @@ pub const TIMEOUT: u64 = 258
 pub const FAULTED: u64 = 259
 pub const OVERFLOW: u64 = 260
 pub const NO_APP: u64 = 261
+
+pub const MISSING: u64 = 262
+pub const BAD_NAME: u64 = 263
+pub const FULL: u64 = 264
+pub const TOO_LONG: u64 = 265
+pub const BAD_PIPE: u64 = 266
+
+pub fn valid_name(name: [u8]) -> bool {
+    if name.len() == 0 || name.len() > 16 || std.slice.eq<u8>(name, ".") || std.slice.eq<u8>(name, "..") { return false }
+    for c in name {
+        if c >= 'a' && c <= 'z' { continue }
+        if c >= 'A' && c <= 'Z' { continue }
+        if c >= '0' && c <= '9' { continue }
+        if c != '-' && c != '_' && c != '.' { return false }
+    }
+    true
+}

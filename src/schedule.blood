@@ -18,6 +18,9 @@ priv fn syscall(mut state: System, mut session: Session, slot: u64) -> u64 needs
         return app_io(mut session, mut state.tasks[slot], op, arg)
     }
     if pid == 1 {
+        if op >= kernel.abi.STAGE && op <= kernel.abi.REMOVE {
+            return file_call(mut session.files, mut session.output, op, arg, extra)
+        }
         if op == kernel.abi.BATCH { return session.boot.flags & 1 }
         if op == kernel.abi.EXEC { return execute(mut state, mut session) }
         if op == kernel.abi.OUTPUT {

@@ -8,6 +8,7 @@ priv struct Bytes {
 
 priv struct Session {
     boot: Boot
+    files: Files = Files {}
     input: Bytes = Bytes {}
     output: Bytes = Bytes {}
     status: u64 = 0

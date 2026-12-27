@@ -153,12 +153,11 @@ test('a full process table recovers without reviving an old PID on either machin
 })
 
 test('overlong input never performs a partial write and Ctrl-D closes the same clean session', () => {
-  const limit = 'x'.repeat(80)
+  const limit = 'x'.repeat(85)
   const log = compareSession('write note ' + limit + '\r\nwrite note ' + limit + 'y\r' +
     'write note ' + 'z'.repeat(86) + '\rcat note\ripc 4294967296\r' +
     'halt\x03echo ' + 'e'.repeat(91) + '\r\x04')
-  assert.match(log, /Limit is 80 bytes per file\./)
-  assert.match(log, /Line too long\. Limit is 96 bytes\./)
+  assert.equal(log.match(/Line too long\. Limit is 96 bytes\./g).length, 2)
   assert.ok(log.includes('blood> cat note\n' + limit + '\n'))
   assert.match(log, /Expected 0 to 4294967295\./)
   assert.match(log, /halt\^C\nblood> echo e{91}\ne{91}\n/)

@@ -1,9 +1,9 @@
-namespace kernel.user
+namespace kernel
 
 priv struct File {
     name: [u8; 16] = [0; 16]
     length: u64 = 0
-    data: [u8; 80] = [0; 80]
+    data: [u8; 512] = [0; 512]
     size: u64 = 0
 }
 
@@ -14,22 +14,11 @@ priv struct Files {
 @derive(Copy)
 priv enum SaveResult { Saved, Invalid, TooLong, Full }
 
-priv fn valid_name(name: [u8]) -> bool {
-    if name.len() == 0 || name.len() > 16 || same(name, ".") || same(name, "..") { return false }
-    for c in name {
-        if c >= 'a' && c <= 'z' { continue }
-        if c >= 'A' && c <= 'Z' { continue }
-        if c >= '0' && c <= '9' { continue }
-        if c != '-' && c != '_' && c != '.' { return false }
-    }
-    true
-}
-
 priv fn lookup(files: Files, name: [u8]) -> Option<u64> {
     if name.len() == 0 { return .None }
     for i in 0..files.items.len() {
         let length = files.items[i].length
-        if same(files.items[i].name[..length], name) { return .Some(i) }
+        if std.slice.eq<u8>(files.items[i].name[..length], name) { return .Some(i) }
     }
     .None
 }
@@ -42,8 +31,8 @@ priv fn vacant(files: Files) -> Option<u64> {
 }
 
 priv fn store(mut files: Files, name: [u8], data: [u8]) -> SaveResult {
-    if !valid_name(name) { return .Invalid }
-    if data.len() > 80 { return .TooLong }
+    if !kernel.abi.valid_name(name) { return .Invalid }
+    if data.len() > 512 { return .TooLong }
     let index: Option<u64> = match lookup(files, name) {
         .Some(i) => .Some(i)
         .None => vacant(files)
@@ -60,4 +49,60 @@ priv fn unlink(mut files: Files, name: [u8]) -> bool {
     let .Some(i) = lookup(files, name) else { return false }
     files.items[i] = File {}
     true
+}
+
+priv fn append_file(mut files: Files, name: [u8], data: [u8]) -> SaveResult {
+    let .Some(i) = lookup(files, name) else { return store(mut files, name, data) }
+    let start = files.items[i].size
+    if data.len() > files.items[i].data.len() - start { return .TooLong }
+    for j in 0..data.len() { files.items[i].data[start + j] = data[j] }
+    files.items[i].size += data.len()
+    .Saved
+}
+
+priv fn file_call(mut files: Files, mut buffer: Bytes, op: u64, arg: u64, extra: u64) -> u64 {
+    if op == kernel.abi.STAGE {
+        if arg == kernel.abi.EOF { buffer.size = 0; return 0 }
+        if !append_byte(mut buffer, arg) { return kernel.abi.OVERFLOW }
+        return 0
+    }
+    if op == kernel.abi.FILENAME || op == kernel.abi.FILESIZE {
+        if arg >= files.items.len() { return 0 }
+        if op == kernel.abi.FILESIZE { return files.items[arg].size }
+        if extra >= files.items[arg].length { return 0 }
+        return files.items[arg].name[extra].to_u64()
+    }
+    let name: [u8; 16] = [0; 16]
+    let end = 0u64
+    for i in 0..16u64 {
+        let word = if i < 8 { arg } else { extra }
+        let byte = ((word >> (8 * (i % 8))) & 255).to_u8()
+        if byte == 0 { continue }
+        if end != i { return kernel.abi.BAD_NAME }
+        name[i] = byte
+        end += 1
+    }
+    if !kernel.abi.valid_name(name[..end]) { return kernel.abi.BAD_NAME }
+    if op == kernel.abi.FETCH {
+        let .Some(i) = lookup(files, name[..end]) else { return kernel.abi.MISSING }
+        buffer.size = files.items[i].size
+        for j in 0..buffer.size { buffer.data[j] = files.items[i].data[j] }
+        return 0
+    }
+    if op == kernel.abi.REMOVE {
+        if unlink(mut files, name[..end]) { return 0 }
+        return kernel.abi.MISSING
+    }
+    if op != kernel.abi.STORE && op != kernel.abi.APPEND { return kernel.abi.BAD_NAME }
+    let result = if op == kernel.abi.STORE {
+        store(mut files, name[..end], buffer.data[..buffer.size])
+    } else {
+        append_file(mut files, name[..end], buffer.data[..buffer.size])
+    }
+    match result {
+        .Saved => 0
+        .Invalid => kernel.abi.BAD_NAME
+        .TooLong => kernel.abi.TOO_LONG
+        .Full => kernel.abi.FULL
+    }
 }

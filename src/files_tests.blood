@@ -1,4 +1,4 @@
-namespace kernel.user
+namespace kernel
 
 test "a RAM file can be read, replaced with shorter text and removed" {
     let files = Files {}
@@ -40,7 +40,18 @@ test "bad names and oversized data cannot change an existing file" {
     assert store(mut files, "..", "a") is .Invalid
     assert store(mut files, "two words", "a") is .Invalid
     assert store(mut files, "abcdefghijklmnopq", "a") is .Invalid
-    let large: [u8; 81] = [42; 81]
+    let large: [u8; 513] = [42; 513]
     assert store(mut files, "note.txt", large) is .TooLong
     assert files.items[0].data[..4].eq("keep")
+}
+
+test "append never changes a destination on overflow" {
+    let files = Files {}
+    let chunk: [u8; 511] = [65; 511]
+    assert append_file(mut files, "log", chunk) is .Saved
+    assert append_file(mut files, "log", "xy") is .TooLong
+    assert files.items[0].size == 511
+    assert append_file(mut files, "log", "x") is .Saved
+    assert files.items[0].size == 512
+    assert files.items[0].data[511] == 'x'
 }
