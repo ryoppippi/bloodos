@@ -1,0 +1,88 @@
+#demo { gap: 7px; }
+#demo svg { width: 10px; height: 10px; }
+#attached { margin-left: 10px; color: var(--red-bright); font-weight: 400; text-transform: none; letter-spacing: 0; }
+#studio {
+  background: var(--panel);
+  color: var(--text);
+  padding: 0;
+  width: min(960px, 96vw);
+  max-width: none;
+  max-height: calc(var(--app-height) - 24px);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  box-shadow: 0 20px 90px #0009;
+  overscroll-behavior: contain;
+}
+#studio::backdrop { background: #090504bf; backdrop-filter: blur(4px); }
+.lab-head, .lab-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lab-head { border-bottom: 1px solid var(--line); padding: 12px 18px; }
+.lab-head svg { width: 16px; height: 20px; }
+#lab-title { color: var(--text); font-size: 15px; letter-spacing: -.02em; text-transform: none; }
+#lab-mode { color: var(--green); margin-right: auto; font-size: 11px; }
+.lab-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 278px; }
+.editor, .boot-options { display: flex; flex-direction: column; min-width: 0; gap: 10px; padding: 18px; }
+.editor { border-right: 1px solid var(--line); }
+.lab-tools { justify-content: space-between; }
+.lab-label { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .09em; }
+#studio button, #studio select, #studio input { font: inherit; font-size: 12px; }
+#studio :is(select, textarea) {
+  color: var(--text);
+  background: var(--screen);
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+#studio :is(select, textarea):focus-visible { border-color: var(--red); outline: 1px solid var(--red); }
+#studio input { accent-color: var(--red); vertical-align: middle; margin: 0; }
+#studio textarea { width: 100%; resize: vertical; line-height: 1.55; tab-size: 4; }
+#studio button { white-space: nowrap; }
+#source { flex: auto; height: min(49vh, 510px); min-height: 180px; }
+#source:disabled { opacity: .5; }
+#preset { margin-right: auto; }
+#stdin { height: 105px; min-height: 64px; }
+#stdin-size { font-size: 11px; text-align: right; margin-top: -5px; color: var(--muted); }
+.lab-files { display: grid; gap: 8px; margin: 4px 0; }
+.lab-files input { max-width: 100%; width: 100%; }
+.lab-files .lab-tools button { flex: 1; }
+#studio p { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#lab-summary { flex: 1; }
+#diagnostic { margin: 0; padding: 12px 18px; background: var(--screen); color: var(--amber); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 150px; overflow-y: auto; font: inherit; }
+#studio #launch { min-height: 42px; font-size: 13px; font-weight: bold; }
+@media (max-width: 900px) {
+  .tagline { display: none; }
+  #attached { display: none; }
+}
+@media (max-width: 760px) {
+  .lab-workspace { grid-template-columns: minmax(0, 1fr); }
+  .editor { border: 0; border-bottom: 1px solid var(--line); }
+  .editor, .boot-options, .lab-head { padding: 12px; }
+  #source { height: 32vh; }
+  #studio textarea { font-size: 16px; }
+  .lab-head { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+  #studio { width: calc(100vw - 12px); max-height: calc(var(--app-height) - 12px); }
+}
+@media (max-width: 580px) {
+  header button { padding: 0 8px; }
+  header button svg + .label, #demo svg, .bar h2 { display: none; }
+  .bar { padding: 3px 4px; justify-content: flex-end; gap: 0; }
+  .bar button { padding: 0 7px; }
+  .bar #latest { margin-right: auto; }
+  .bar .latest:not([hidden]) ~ #save { display: none; }
+  header { gap: 4px; }
+  .brand { gap: 5px; }
+  .brand .drop { width: 15px; height: 21px; }
+  header button { width: 44px; padding: 0; }
+  .state { border: 0; background: transparent; width: 10px; padding: 0; }
+  #state-text { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #lab-mode { letter-spacing: -.04em; }
+}
+@media (max-width: 385px) {
+  .lab-head { gap: 6px; }
+  #lab-mode { font-size: 10px; }
+  #studio button { padding: 0 8px; }
+  .bar button { padding: 0 5px; }
+  .chips button { font-size: 12px; }
+}

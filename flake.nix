@@ -142,8 +142,9 @@
           '';
           web = pkgs.runCommand "bloodos-web" { nativeBuildInputs = [ pkgs.nodejs_24 ]; } ''
             cp -R ${./web} web
+            cp -R ${sdk}/examples examples
             mkdir -p build "$out"
-            cp ${image}/kernel.elf ${machine}/machine.wasm build/
+            cp ${samples}/*.elf ${image}/kernel.elf ${machine}/machine.wasm build/
             node web/pack.mjs
             cp build/bloodos.html "$out/"
           '';
