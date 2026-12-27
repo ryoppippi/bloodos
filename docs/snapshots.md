@@ -14,6 +14,22 @@ An ordinary boot starts with empty RAM. A snapshot contains file data in
 plain text or binary, including any private input you chose to save. It
 excludes executable images, processes and the console history.
 
+## From the browser to QEMU and back
+
+In the browser, type `write note browser` and choose **Save RAM**. In a
+terminal in the source checkout, use the downloaded file as the input.
+
+```sh
+printf 'cat note\recho qemu >> note\rhalt\r' | nix run . -- shell \
+  --restore "$HOME/Downloads/bloodos.bfs" --save qemu.bfs
+```
+
+Open **Lab** and choose **Restore a snapshot…**. Select `qemu.bfs`, press
+**Boot & run** and type `cat note`. You should see `browserqemu`. The
+`write` command stores the literal text and `echo` adds a final newline.
+
+## File format
+
 A snapshot contains the occupied RAM files in slot order. Empty files keep their
 names. Vacant slots take no space, so restored slot numbers can change.
 
