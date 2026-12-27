@@ -32,6 +32,18 @@
         mkdir -p "$out"
         cp build/kernel.elf build/user.elf "$out/"
       '';
+      witness =
+        pkgs.runCommand "bloodos-witness"
+          {
+            nativeBuildInputs = tools ++ [ pkgs.stdenv.cc ];
+          }
+          ''
+            ${guestSetup}
+            cp -R ${guest}/. .
+            ${builder} build-witness
+            mkdir -p "$out"
+            cp build/append-bug.elf "$out/"
+          '';
       sdkSource = source [
         ../sdk/api.blood
         ../sdk/package.blood
@@ -77,7 +89,8 @@
         cp -R ${../web} web
         cp -R ${exampleSources}/examples examples
         mkdir -p build "$out"
-        cp ${samples}/*.elf ${image}/kernel.elf ${machine}/machine.wasm ${frontend}/frontend.wasm build/
+        cp ${samples}/*.elf ${image}/kernel.elf ${witness}/append-bug.elf build/
+        cp ${machine}/machine.wasm ${frontend}/frontend.wasm build/
         ${builder} pack
         cp build/bloodos.html "$out/"
       '';
@@ -93,6 +106,7 @@
         }/. "$out/"
         cp -R ${sdk}/. "$out/"
         ln -s ${image}/kernel.elf "$out/build/kernel.elf"
+        ln -s ${witness}/append-bug.elf "$out/build/append-bug.elf"
         ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
         ln -s ${frontend}/frontend.wasm "$out/build/frontend.wasm"
         ln -s ${samples}/http.elf "$out/build/http.elf"
@@ -146,6 +160,7 @@
           bloodos
           host
           image
+          witness
           samples
           machine
           frontend

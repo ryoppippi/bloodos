@@ -21,6 +21,7 @@
       inherit (config.packages)
         release
         image
+        witness
         samples
         machine
         frontend
@@ -63,7 +64,7 @@
     {
       packages = { inherit verify proof; };
       checks = {
-        inherit verify proof;
+        inherit verify proof witness;
         guest = guestCheck;
         host = pkgs.runCommand "bloodos-tool-tests" { nativeBuildInputs = tools ++ [ pkgs.stdenv.cc ]; } ''
           ${setup}

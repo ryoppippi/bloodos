@@ -21,7 +21,7 @@ priv fn stale(target: str, sources: [str]) -> bool needs { std.sys.Fs } fails { 
 }
 
 @derive(Copy)
-priv enum Action { Build, Launch, Demo, Serve, Page, Compare }
+priv enum Action { Build, Launch, Demo, Serve, Page, Compare, Witness }
 
 priv fn prepare(action: Action) needs { std.sys.Fs, std.sys.Env, std.sys.Process }
     fails { std.sys.IoError, std.Malformed, Problem } {
@@ -36,9 +36,13 @@ priv fn prepare(action: Action) needs { std.sys.Fs, std.sys.Env, std.sys.Process
             wasm(name)?
         }
     }
+    if (page || action is .Witness) && (force || stale("build/append-bug.elf",
+        ["build/kernel.elf", "tools/witness.blood", "tools/verify.blood"])?) {
+        build_witness()?
+    }
     for name in examples() {
         let needed = match action {
-            .Launch => false
+            .Launch | .Witness => false
             .Serve => name == "http"
             .Demo => name == "mandelbrot"
             _ => true
@@ -97,6 +101,7 @@ priv fn launch(args: [str]) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.E
                 "lab" => .Page
                 "serve" => .Serve
                 "demo" => .Demo
+                "witness" => .Witness
                 _ => .Launch
             })?
         }

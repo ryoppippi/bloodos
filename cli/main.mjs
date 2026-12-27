@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { serviceMask } from '../web/boot.mjs'
-import { demo, runApp, runShell } from './board.mjs'
+import { demo, runApp, runShell, witness } from './board.mjs'
 import { compile, programFrom, readBounded } from './build.mjs'
 import { createHttpBridge } from './http.mjs'
 import { createLab } from './lab.mjs'
@@ -13,6 +13,7 @@ const usage = `BloodOS • one ARM64 guest, two machines
 
   bloodos                         boot an empty QEMU guest
   bloodos demo                    run the same session on QEMU and Wasm and compare
+  bloodos witness [empty]         replay a refused append on two disposable kernels
   bloodos shell [--wasm] [app]    attach an app, then type app at the prompt
     --restore FILE.bfs            restore a saved RAM directory at boot
     --save FILE.bfs               save on a clean halt to a new file
@@ -87,6 +88,20 @@ async function main() {
     if (values.allow.length !== 1) throw new Error('Specify --allow only once')
     values.allow = values.allow[0] === 'none' ? [] : values.allow[0].split(',')
     serviceMask(values.allow)
+  }
+  if (command === 'witness') {
+    if (file !== undefined && file !== 'empty') throw new Error(usage)
+    const existing = file === undefined
+    const { normal, changed, left, right, first } = await witness(existing)
+    console.log('Append 512 bytes to ' + (existing ? 'a one-byte file' : 'an empty file'))
+    for (const [label, log, size] of [['Kernel', normal, left], ['Changed kernel', changed, right]]) {
+      console.log('\n' + label + ' · ' + size + ' B after append')
+      process.stdout.write(log.subarray(log.indexOf('blood> cat b >> a')))
+    }
+    if (first < 0) console.log('\nBoth files fit exactly. All UART bytes match.')
+    else console.log('\nFirst different UART byte ' + (first + 1) + '. Both refused the append. Only the original kept x.')
+    console.error('QEMU and Wasm agreed on both runs. The file model caught the change at build time.')
+    return
   }
   if (command === 'demo') {
     if (file !== undefined) throw new Error(usage)

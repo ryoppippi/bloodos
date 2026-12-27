@@ -47,9 +47,11 @@ priv fn pack() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Prob
     html = embed(html, "/*__BLOODOS_VM__*/", inline_script(std.sys.Fs.read_text("web/vm.mjs")?)?)?
     html = embed(html, "/*__BLOODOS_BOOT__*/", inline_script(std.sys.Fs.read_text("web/frontend.mjs")?)?)?
     html = embed(html, "/*__BLOODOS_LAB__*/", inline_script(std.sys.Fs.read_text("web/lab.js")?)?)?
+    html = embed(html, "/*__BLOODOS_PROOF__*/", inline_script(std.sys.Fs.read_text("web/witness.js")?)?)?
     html = embed(html, "__BLOODOS_EXAMPLES__", embed_examples()?)?
     html = embed(html, "__FRONTEND_BASE64__", encoded("frontend.wasm")?)?
     html = embed(html, "__MACHINE_BASE64__", encoded("machine.wasm")?)?
+    html = embed(html, "__WITNESS_BASE64__", encoded("append-bug.elf")?)?
     html = embed(html, "__KERNEL_BASE64__", encoded("kernel.elf")?)?
     std.sys.write_text("build/bloodos.html", html)?
 }

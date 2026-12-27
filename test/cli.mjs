@@ -70,6 +70,19 @@ test('shell snapshots travel between boots without replacing a host file', () =>
   }
 })
 
+test('the two boards reproduce the model counterexample and its boundary case', () => {
+  const failed = invoke(['witness']).stdout.toString()
+  assert.match(failed, /Kernel · 1 B after append[\s\S]*cat a\nx\nblood> halt/)
+  assert.match(failed, /Changed kernel · 0 B after append[\s\S]*cat a\nblood> halt/)
+  assert.equal(failed.split('Limit is 512 bytes per file.').length, 3)
+  assert.match(failed, /First different UART byte [1-9]\d+/)
+  const full = invoke(['witness', 'empty']).stdout.toString()
+  assert.equal(full.split('a  512 B\nb  512 B').length, 3)
+  assert.match(full, /All UART bytes match/)
+  assert.doesNotMatch(full, /Limit is/)
+  invoke(['witness', 'build/kernel.elf'], '', process.cwd(), 1)
+})
+
 test('the packaged demo checks the two boards against the same real session', () => {
   const { stdout, stderr } = invoke(['demo'])
   const log = stdout.toString()

@@ -16,6 +16,10 @@ run:
 demo:
     @demo
 
+# Replay a file model counterexample on both boards
+witness:
+    @witness
+
 # Print the local path to the offline console
 web:
     @web

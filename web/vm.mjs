@@ -78,3 +78,20 @@ export function createMachine(wasm, elf, tx, record) {
   cpu.boot(entry)
   return cpu
 }
+
+export function runToHalt(wasm, elf, record, keys) {
+  const data = []
+  const cpu = createMachine(wasm, elf, byte => {
+    if (data.length >= 32768) throw new Error('Guest result too large')
+    data.push(byte)
+  }, record)
+  for (const byte of keys) {
+    if (cpu.rx(byte) !== 1) throw new Error('Input exceeds the virtual UART capacity')
+  }
+  for (let i = 0; i < 300; i++) {
+    const status = cpu.step(100000)
+    if (status === 2) return Uint8Array.from(data)
+    if (status !== 0) throw new Error('Guest stopped at 0x' + (cpu.pc() >>> 0).toString(16))
+  }
+  throw new Error('Virtual CPU instruction limit reached')
+}

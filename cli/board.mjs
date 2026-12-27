@@ -2,19 +2,19 @@ import { once } from 'node:events'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import { join } from 'node:path'
-import { bootRecord, demoCommands, serialReader } from '../web/boot.mjs'
-import { createMachine } from '../web/vm.mjs'
+import { bootRecord, demoCommands, serialReader, witnessKeys, witnessResult } from '../web/boot.mjs'
+import { createMachine, runToHalt } from '../web/vm.mjs'
 import qemuCommand from './qemu.json' with { type: 'json' }
 import { withWorkspace } from './workspace.mjs'
 
 const root = join(import.meta.dirname, '..')
 const kernel = join(root, 'build/kernel.elf')
 
-function withBoot(record, launch) {
+function withBoot(record, launch, image = kernel) {
   return withWorkspace('bloodos-', (dir, start) => {
     writeFileSync(join(dir, 'boot.bin'), record, { mode: 0o600 })
     // Use a fixed relative name. Commas in a host path delimit QEMU options.
-    const args = [...qemuCommand, kernel, '-device',
+    const args = [...qemuCommand, image, '-device',
       'loader,file=boot.bin,force-raw=on,addr=0x41000000']
     return launch(options => start(args, options))
   })
@@ -161,21 +161,9 @@ async function qemu(start, input = '') {
   }
 }
 
-function emulate(record, keys = []) {
-  const data = []
-  const cpu = machine(record, byte => {
-    if (data.length >= 32768) throw new Error('Guest result too large')
-    data.push(byte)
-  })
-  for (const byte of keys) {
-    if (cpu.rx(byte) !== 1) throw new Error('Input exceeds the virtual UART capacity')
-  }
-  for (let i = 0; i < 300; i++) {
-    const status = cpu.step(100000)
-    if (status === 2) return Buffer.from(data)
-    if (status !== 0) throw new Error('Guest stopped at 0x' + (cpu.pc() >>> 0).toString(16))
-  }
-  throw new Error('Virtual CPU instruction limit reached')
+function emulate(record, keys = [], image = kernel) {
+  const wasm = readFileSync(join(root, 'build/machine.wasm'))
+  return Buffer.from(runToHalt(wasm, readFileSync(image), record, keys))
 }
 
 export async function runApp(program, input, wasm, allow) {
@@ -217,4 +205,18 @@ export async function demo() {
     throw new Error('The demo did not finish all guest checks')
   }
   return output
+}
+
+export async function witness(existing) {
+  const keys = witnessKeys(existing)
+  const record = bootRecord()
+  async function replay(image) {
+    const qemuLog = await withBoot(record, start => qemu(start, keys), image)
+    const wasmLog = emulate(record, keys, image)
+    if (!wasmLog.equals(qemuLog)) throw new Error('QEMU and Wasm disagree during the replay')
+    return wasmLog
+  }
+  const normal = await replay(kernel)
+  const changed = await replay(join(root, 'build/append-bug.elf'))
+  return { normal, changed, ...witnessResult(normal, changed, existing) }
 }

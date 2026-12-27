@@ -272,6 +272,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
       <span class="tagline">a tiny ARM64 operating system</span>
     </div>
     <button id="demo" type="button" class="primary" title="Run the attached app, a pipeline and the isolation check"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 0h2v1h2v1h2v1h2v1h1v2H9v1H7v1H5v1H3v1H1z"/></svg>Demo</button>
+    <button id="proof-open" type="button" aria-haspopup="dialog" title="Replay a checked file error on two disposable kernels">Proof</button>
     <button id="lab-open" type="button" aria-haspopup="dialog">Lab</button>
     <div class="state" id="state" data-state="booting" role="status"><i aria-hidden="true"></i><span id="state-text">Booting</span></div>
     <button type="button" id="pause">
@@ -348,6 +349,39 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     <p class="more">Use <b>kill PID</b> to stop a worker. Type <b>halt</b> to power off.</p>
   </nav>
 </div>
+
+<dialog id="proof" aria-labelledby="proof-title">
+  <div class="lab-head">
+    <svg class="drop" aria-hidden="true"><use href="#drop"/></svg>
+    <h2 id="proof-title">Append past the limit</h2>
+    <button id="proof-close" type="button" autofocus>Close</button>
+  </div>
+  <div class="proof-body">
+    <p>Two kernels try to append 512 bytes to file <b>a</b>. If they do not fit, the old contents must survive. This replay leaves your shell and files untouched.</p>
+    <div class="lab-tools">
+      <label><input id="one-byte" type="checkbox" checked> Start with <b>x</b> (1 byte)</label>
+      <button id="proof-run" type="button">Replay</button>
+    </div>
+    <p id="proof-status" role="status"></p>
+    <div class="proof-pair">
+      <section>
+        <h3>Original kernel <output id="size-original"></output></h3>
+        <code>return .TooLong</code>
+        <pre id="proof-original"></pre>
+      </section>
+      <section>
+        <h3>Changed kernel <output id="size-changed"></output></h3>
+        <code><em>files.items[i].size = 0</em><br>return .TooLong</code>
+        <pre id="proof-changed"></pre>
+      </section>
+    </div>
+    <details>
+      <summary>What did Blood check?</summary>
+      <p>Both versions typecheck. During the build, Blood compared the file code with a finite model on the VM and native engines. Only the changed version failed with <b>conform.drift</b> on <b>append 512 bytes</b>.</p>
+      <p>This replay runs both kernels on the Wasm CPU. Each guest doubles an eight-byte file six times to make <b>b</b>. The transcripts below the code start at the append. The byte count includes setup.</p>
+    </details>
+  </div>
+</dialog>
 
 <dialog id="studio" aria-labelledby="lab-title">
   <div class="lab-head">
@@ -571,6 +605,16 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
 
   onmessage = function (event) {
     var data = event.data;
+    if (data.type === 'witness') {
+      try {
+        var normal = runToHalt(data.machine, data.normal, data.record, data.keys);
+        var changed = runToHalt(data.machine, data.changed, data.record, data.keys);
+        postMessage({ normal: normal, changed: changed }, [normal.buffer, changed.buffer]);
+      } catch (error) {
+        postMessage({ error: String(error.message || error) });
+      }
+      return;
+    }
     if (data.type === 'boot') {
       cap = data.cap;
       try {
@@ -610,6 +654,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
 
   /*__BLOODOS_BOOT__*/
   /*__BLOODOS_LAB__*/
+  /*__BLOODOS_PROOF__*/
   var EXAMPLES = __BLOODOS_EXAMPLES__;
   var lab;
   var serial;
@@ -618,6 +663,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   var frontend;
   var bootRecord;
   var MACHINE_IMAGE = '__MACHINE_BASE64__';
+  var WITNESS_IMAGE = '__WITNESS_BASE64__';
   var KERNEL_IMAGE = '__KERNEL_BASE64__';
 
   var SPEED_CAP = 10e6;
@@ -1064,8 +1110,12 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     kbd.setSelectionRange(accepted.length, accepted.length);
   }
 
+  function dialogOpen() {
+    return $('studio').open || $('proof').open;
+  }
+
   function focusKeyboard() {
-    if (stopped() || $('studio').open) return;
+    if (stopped() || dialogOpen()) return;
     kbd.focus({ preventScroll: true });
     kbd.setSelectionRange(kbd.value.length, kbd.value.length);
   }
@@ -1124,7 +1174,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   kbd.addEventListener('click', function () { kbd.setSelectionRange(kbd.value.length, kbd.value.length); });
 
   document.addEventListener('paste', function (event) {
-    if ($('studio').open || !event.clipboardData) return;
+    if (dialogOpen() || !event.clipboardData) return;
     event.preventDefault();
     var text = event.clipboardData.getData('text');
     if (tooLong(text.length)) return;
@@ -1135,7 +1185,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   document.addEventListener('dragover', function (event) { event.preventDefault(); });
 
   document.addEventListener('keydown', function (event) {
-    if ($('studio').open) return;
+    if (dialogOpen()) return;
     if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'l') {
       event.preventDefault();
       clear();
@@ -1193,7 +1243,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
   }
 
   // Tapping a control must not dismiss an open on-screen keyboard.
-  Array.prototype.forEach.call(document.querySelectorAll('button'), function (button) {
+  Array.prototype.forEach.call(document.querySelectorAll('button:not([aria-haspopup="dialog"])'), function (button) {
     button.addEventListener('pointerdown', function (event) {
       if (document.activeElement === kbd) event.preventDefault();
     });
@@ -1249,6 +1299,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow:
     return;
   }
   lab = installLab(EXAMPLES);
+  installWitness();
   addLine();
   fit();
   requestRender();

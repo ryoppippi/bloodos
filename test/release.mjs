@@ -33,6 +33,7 @@ function checkImages(directory, release) {
   assert.equal(scripts.length, 2)
   for (const [, code] of scripts) new Script(code)
   const images = {
+    'append-bug.elf': html.match(/var WITNESS_IMAGE = '([^']+)'/)[1],
     'kernel.elf': html.match(/var KERNEL_IMAGE = '([^']+)'/)[1],
     'frontend.wasm': html.match(/var FRONTEND_IMAGE = '([^']+)'/)[1],
     'machine.wasm': html.match(/var MACHINE_IMAGE = '([^']+)'/)[1],
@@ -58,6 +59,7 @@ try {
   const run = (args, input = '') => execFileSync(process.execPath, ['cli/main.mjs', ...args],
     { cwd, input, encoding: 'utf8', timeout: 30000 })
   run(['demo'])
+  assert.match(run(['witness']), /First different UART byte [1-9]\d+/)
   assert.equal(run(['run', '--wasm', '--allow', 'Input,Output', 'build/upper.elf'], 'blood on arm64\n'), 'BLOOD ON ARM64\n')
   run(['shell', '--wasm', '--save', 'first.bfs'], 'write memo portable\nhalt\n')
   assert.match(run(['shell', '--restore', 'first.bfs', 'build/upper.elf'], 'app <memo\nhalt\n'), /^PORTABLE$/m)
