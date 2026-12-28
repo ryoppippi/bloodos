@@ -25,15 +25,15 @@ priv fn abort(mut c: Cpu, access: Access, va: u64, status: u64) {
 
 priv fn branch(mut b: Board, i: u32, next: u64) -> u64 fails { Fault } {
     let pc = b.cpu.pc
-    if (i & 0x7c000000) == 0x14000000 {
-        if (i >> 31) != 0 { b.cpu.x[30] = next }
-        return pc.wrapping_add(sign((i & 0x03ffffff).to_u64(), 26) << 2)
-    }
     if (i & 0xff000010) == 0x54000000 {
         if condition(b.cpu, i & 15) {
             return pc.wrapping_add(sign(((i >> 5) & 0x7ffff).to_u64(), 19) << 2)
         }
         return next
+    }
+    if (i & 0x7c000000) == 0x14000000 {
+        if (i >> 31) != 0 { b.cpu.x[30] = next }
+        return pc.wrapping_add(sign((i & 0x03ffffff).to_u64(), 26) << 2)
     }
     if (i & 0x7e000000) == 0x34000000 {
         let value = if (i >> 31) == 0 { reg(b.cpu, i & 31) & 0xffffffff } else { reg(b.cpu, i & 31) }

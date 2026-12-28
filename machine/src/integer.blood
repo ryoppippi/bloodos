@@ -1,28 +1,23 @@
 namespace machine
 
+// 16-bit truth tables over nzcv=(N<<3)|(Z<<2)|(C<<1)|V for cond>>1 in 0..3 and 4..7.
+priv const COND_LO: u64 = 0xaaaaff00ccccf0f0
+priv const COND_HI: u64 = 0xffff0a05aa550c0c
+
 priv fn condition(c: Cpu, cond: u32) -> bool {
-    let n = (c.pstate & 0x80000000) != 0
-    let z = (c.pstate & 0x40000000) != 0
-    let carry = (c.pstate & 0x20000000) != 0
-    let v = (c.pstate & 0x10000000) != 0
-    let yes = match cond >> 1 {
-        0 => z
-        1 => carry
-        2 => n
-        3 => v
-        4 => carry && !z
-        5 => n == v
-        6 => !z && n == v
-        _ => return true
-    }
-    yes != ((cond & 1) != 0)
+    if cond >= 14 { return true }
+    let nzcv = ((c.pstate >> 28) & 15).to_u32()
+    let word = if (cond & 8) == 0 { COND_LO } else { COND_HI }
+    let bit = ((word >> (((cond & 6) << 3) | nzcv)) & 1).to_u32()
+    (bit ^ (cond & 1)) != 0
 }
 
 priv fn flags(mut c: Cpu, value: u64, width: u32, carry: bool, overflow: bool) {
-    c.pstate = (c.pstate & ~NZCV) | ((value >> (width - 1)) << 31)
-    if value == 0 { c.pstate |= 0x40000000 }
-    if carry { c.pstate |= 0x20000000 }
-    if overflow { c.pstate |= 0x10000000 }
+    let nzcv = ((value >> (width - 1)) << 31) |
+        (if value == 0 { 0x40000000u64 } else { 0u64 }) |
+        (if carry { 0x20000000u64 } else { 0u64 }) |
+        (if overflow { 0x10000000u64 } else { 0u64 })
+    c.pstate = (c.pstate & ~NZCV) | nzcv
 }
 
 priv fn add(mut c: Cpu, left: u64, right: u64, i: u32, width: u32, carry: bool) -> u64 {
@@ -109,12 +104,31 @@ priv fn integer_imm(mut c: Cpu, i: u32) fails { Fault } {
     let op = (i >> 29) & 3
     match (i >> 23) & 7 {
         2 => {
-            let width = if (i >> 31) == 0 { 32u32 } else { 64u32 }
             let n = (i >> 5) & 31
             let imm = ((i >> 10) & 4095).to_u64() << if (i & 0x00400000) != 0 { 12u32 } else { 0u32 }
             let left = base(c, n)
-            let value = add(mut c, left, imm, i, width, op >= 2)
-            if (op & 1) == 0 { set_base(mut c, d, value) } else { set_reg(mut c, d, value) }
+            if (i >> 31) != 0 {
+                match op {
+                    0 => set_base(mut c, d, left.wrapping_add(imm))
+                    2 => set_base(mut c, d, left.wrapping_sub(imm))
+                    1 => {
+                        let value = left.wrapping_add(imm)
+                        flags(mut c, value, 64, value < left, ((left ^ value) & (imm ^ value)) >> 63 != 0)
+                        set_reg(mut c, d, value)
+                    }
+                    _ => {
+                        let value = left.wrapping_sub(imm)
+                        flags(mut c, value, 64, left >= imm, ((left ^ imm) & (left ^ value)) >> 63 != 0)
+                        set_reg(mut c, d, value)
+                    }
+                }
+            } else if (op & 1) == 0 {
+                let value = (if op == 0 { left.wrapping_add(imm) } else { left.wrapping_sub(imm) }) & 0xffffffff
+                set_base(mut c, d, value)
+            } else {
+                let value = add(mut c, left, imm, i, 32, op >= 2)
+                set_reg(mut c, d, value)
+            }
         }
         0 | 1 => {
             let offset = sign((((i >> 5) & 0x7ffff) << 2 | op).to_u64(), 21)
