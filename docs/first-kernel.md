@@ -37,12 +37,12 @@ Open `my-kernel/src/kernel.blood`, change the greeting and boot it.
 just metal my-kernel
 ```
 
-Your kernel can live anywhere. Outside a checkout, use Nix alone. Replace `<bloodos>` with the path to your checkout.
+Your kernel can live anywhere. Outside a checkout, use Nix alone.
 
 ```sh
 mkdir my-kernel && cd my-kernel
-nix flake init -t <bloodos>
-nix run <bloodos>#metal
+nix flake init -t github:x-ryoppippi/bloodos
+nix run github:x-ryoppippi/bloodos#metal
 ```
 
 ## 3. Read it
@@ -121,7 +121,7 @@ There is no QEMU this time. The page holds your kernel and an ARM64 CPU, about 7
 | | In a terminal | In a browser |
 | --- | --- | --- |
 | Command | `just metal my-kernel` | `just metal my-kernel -o my-kernel.html` |
-| Without a checkout | `nix run <bloodos>#metal` | `nix run <bloodos>#metal -- -o my-kernel.html` |
+| Without a checkout | `nix run github:x-ryoppippi/bloodos#metal` | `nix run github:x-ryoppippi/bloodos#metal -- -o my-kernel.html` |
 | CPU | QEMU | The Blood CPU in WebAssembly |
 | Needs | Nix | Any current browser |
 | Stop it | Ctrl+C | Close the page |

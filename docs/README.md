@@ -9,5 +9,6 @@
 | Understand the kernel and the fork | [Design](design.md) |
 | See what the models prove, and what they do not | [Verification](verification.md) |
 | Save files between boots | [Snapshots](snapshots.md) |
+| Build, test or change BloodOS | [Building and testing](development.md) |
 
 <a href="first-kernel.md"><img src="images/rule110.png" width="320" alt="Rule 110 drawn by a kernel written in Blood"></a>
