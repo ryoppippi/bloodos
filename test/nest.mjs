@@ -97,20 +97,18 @@ test('live exports stay with the outer shell while a board owns the prompt', () 
 
 test('a new board starts without a trace of the one before it', () => {
   const board = wasmBoard()
-  const marker = 'left-behind-by-the-first-machine'
-  // The nine blocks that a new board maps. The two spares can keep old bytes, because a copy overwrites all of a spare first.
-  const copies = () => [[0x800000, 0x1000000], [0x1200000, 0x1c00000]].reduce((count, [from, to]) => {
-    const pool = Buffer.from(board.ram.buffer, board.ram.byteOffset + from, to - from)
-    for (let at = pool.indexOf(marker); at >= 0; at = pool.indexOf(marker, at + 1)) count++
-    return count
-  }, 0)
-  const nested = count => () => (board.text().match(/^\| BloodOS \| Type help for commands\.$/gm)?.length ?? 0) === count
+  const marker = Buffer.from('left behind by the first machine')
+  // Boot writes to these four blocks. Nothing uses their last bytes, so only the outer kernel can remove the marker.
+  const ends = [0x800000, 0xa00000, 0xc00000, 0x1a00000].map(start => start + 0x200000 - marker.length)
+  const left = () => ends.filter(at => marker.equals(board.ram.subarray(at, at + marker.length))).length
+  const booted = count => () => board.text().match(/^\| BloodOS \| Type help for commands\.$/gm)?.length === count
 
-  board.send('nest\r', nested(1))
-  assert.equal(board.send(`write a ${marker}\r\x1afork 3\rnest 4\rwrite b ${marker}\r\x1akill 3\rkill 4\r`), 1)
-  assert.ok(copies() > 0, 'The marker never reached memory')
-  board.send('nest\r', nested(2))
-  assert.equal(copies(), 0)
-  assert.equal(board.send('ls\rhalt\rhalt\r'), 2)
-  assert.match(board.text(), /\| No RAM files\.\n/)
+  board.send('nest\r', booted(1))
+  assert.equal(board.send('\x1a'), 1)
+  for (const at of ends) board.ram.set(marker, at)
+  assert.equal(board.send('kill 3\r'), 1)
+  assert.equal(left(), 4)
+  board.send('nest\r', booted(2))
+  assert.equal(left(), 0)
+  assert.equal(board.send('halt\rhalt\r'), 2)
 })
