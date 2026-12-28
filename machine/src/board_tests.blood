@@ -401,3 +401,149 @@ test "neighbouring priority bytes leave the timer priority intact" {
     assert mmio(mut m.devices, 0x0800_041e, 1, .Some(0x40)) is .Some(_)
     assert mmio(mut m.devices, 0x0800_041e, 1, .None) is .Some(0x40)
 }
+
+test "TLB invalidates on every accepted TLBI instruction" {
+    let instructions: [u32; 12] = [
+        0xd508871f, 0xd508831f,
+        0xd5088720, 0xd5088320,
+        0xd5088740, 0xd5088340,
+        0xd5088760, 0xd5088360,
+        0xd50887a0, 0xd50883a0,
+        0xd50887e0, 0xd50883e0,
+    ]
+    for word in instructions {
+        let m = test_board()
+        let ram: [u8; 65536] = [0; 65536]
+        enable_mmu(mut m, mut ram)
+        // Map VA 0 to PA BASE+0x4000 (RWX at EL1, writable for data tests).
+        descriptor(mut ram, 0x3000, BASE + 0x4403)
+        code(mut ram, 0x4000, 0x11111111)
+        code(mut ram, 0x5000, 0x22222222)
+        // Warm fetch, read and write TLB entries for VA 0.
+        assert fetch_cached(mut m, ram, 0)? == 0x11111111
+        assert data(mut m, mut ram, 0, 4, .None)? == 0x11111111
+        let _ = data(mut m, mut ram, 4, 4, .Some(0xaaaa_bbbb))?
+        // Remap VA 0 to PA BASE+0x5000 in RAM without flushing yet.
+        descriptor(mut ram, 0x3000, BASE + 0x5403)
+        // Execute the TLBI instruction at BASE (EL1).
+        code(mut ram, 0, word)
+        m.cpu.pc = BASE
+        assert run_budget(mut m, mut ram, 1) == 0
+        // Fetch, read and write must now observe the new physical page.
+        assert fetch_cached(mut m, ram, 0)? == 0x22222222
+        assert data(mut m, mut ram, 0, 4, .None)? == 0x22222222
+        let _ = data(mut m, mut ram, 4, 4, .Some(0xcccc_dddd))?
+        assert std.bytes.load_u32_le(ram, 0x5004) == 0xcccc_dddd
+        assert std.bytes.load_u32_le(ram, 0x4004) == 0xaaaa_bbbb
+    }
+}
+
+test "TLB invalidates on TTBR0, TCR, SCTLR and MAIR writes and survives generation wrap" {
+    let regs: [(u32, u64); 4] = [
+        (0xd5182000, BASE + 0x1000),
+        (0xd5182040, 25),
+        (0xd5181000, 1),
+        (0xd518a200, 0xff04),
+    ]
+    for (msr, val) in regs {
+        let m = test_board()
+        let ram: [u8; 65536] = [0; 65536]
+        enable_mmu(mut m, mut ram)
+        descriptor(mut ram, 0x3000, BASE + 0x4403)
+        code(mut ram, 0x4000, 0x12345678)
+        code(mut ram, 0x5000, 0x87654321)
+        assert fetch_cached(mut m, ram, 0)? == 0x12345678
+        assert data(mut m, mut ram, 0, 4, .None)? == 0x12345678
+        let _ = data(mut m, mut ram, 4, 4, .Some(0x1111_2222))?
+        descriptor(mut ram, 0x3000, BASE + 0x5403)
+        m.cpu.x[0] = val
+        m.cpu.pc = BASE
+        code(mut ram, 0, msr)
+        assert run_budget(mut m, mut ram, 1) == 0
+        assert fetch_cached(mut m, ram, 0)? == 0x87654321
+        assert data(mut m, mut ram, 0, 4, .None)? == 0x87654321
+        let _ = data(mut m, mut ram, 4, 4, .Some(0x3333_4444))?
+        assert std.bytes.load_u32_le(ram, 0x5004) == 0x3333_4444
+        assert std.bytes.load_u32_le(ram, 0x4004) == 0x1111_2222
+    }
+
+    // Enabling WXN in SCTLR must stop fetches from a previously cached writable page.
+    let m = test_board()
+    let ram: [u8; 65536] = [0; 65536]
+    enable_mmu(mut m, mut ram)
+    descriptor(mut ram, 0x3000, BASE + 0x4403)
+    code(mut ram, 0x4000, 0xd503201f)
+    assert fetch_cached(mut m, ram, 0)? == 0xd503201f
+    m.cpu.x[0] = 1 | (1u64 << 19)
+    m.cpu.pc = BASE
+    code(mut ram, 0, 0xd5181000)
+    assert run_budget(mut m, mut ram, 1) == 0
+    assert (try fetch_cached(mut m, ram, 0)) is .Err(.Abort { access: .Fetch, va: 0, status: 15 })
+
+    // Generation wrap (>512 flushes) must clear stale tags instead of aliasing old generations.
+    m.cpu.sctlr = 1
+    invalidate_tlb(mut m.tlb)
+    assert fetch_cached(mut m, ram, 0)? == 0xd503201f
+    descriptor(mut ram, 0x3000, BASE + 0x5403)
+    code(mut ram, 0x5000, 0xdeadbeef)
+    for _ in 0..520u32 { invalidate_tlb(mut m.tlb) }
+    assert fetch_cached(mut m, ram, 0)? == 0xdeadbeef
+}
+
+test "TLB never bypasses privilege or access permissions across cached entries" {
+    let m = test_board()
+    let ram: [u8; 65536] = [0; 65536]
+    enable_mmu(mut m, mut ram)
+
+    // 1. User after kernel: page 0 is kernel-only RWX (AP[1]=0).
+    descriptor(mut ram, 0x3000, BASE + 0x4403)
+    code(mut ram, 0x4000, 0xd503201f)
+    m.cpu.pstate = 5
+    assert fetch_cached(mut m, ram, 0)? == 0xd503201f
+    assert data(mut m, mut ram, 0, 4, .None)? == 0xd503201f
+    let _ = data(mut m, mut ram, 4, 4, .Some(0x55))?
+    m.cpu.pstate = 0
+    assert (try fetch_cached(mut m, ram, 0)) is .Err(.Abort { access: .Fetch, va: 0, status: 15 })
+    assert (try data(mut m, mut ram, 0, 4, .None)) is .Err(.Abort { access: .Read, va: 0, status: 15 })
+    assert (try data(mut m, mut ram, 4, 4, .Some(0x66))) is .Err(.Abort { access: .Write, va: 4, status: 15 })
+
+    // 2. Write after read: page 1 is read-only for both EL1 and EL0 (AP=0xc0).
+    descriptor(mut ram, 0x3008, BASE + 0x54c3)
+    code(mut ram, 0x5000, 0x12345678)
+    m.cpu.pstate = 5
+    assert data(mut m, mut ram, 0x1000, 4, .None)? == 0x12345678
+    assert (try data(mut m, mut ram, 0x1000, 4, .Some(0))) is .Err(.Abort { access: .Write, va: 0x1000, status: 15 })
+    m.cpu.pstate = 0
+    assert data(mut m, mut ram, 0x1000, 4, .None)? == 0x12345678
+    assert (try data(mut m, mut ram, 0x1000, 4, .Some(0))) is .Err(.Abort { access: .Write, va: 0x1000, status: 15 })
+
+    // 3. Execute after read/write: page 2 is RW with PXN and UXN set.
+    descriptor(mut ram, 0x3010, (BASE + 0x6443) | (1u64 << 53) | (1u64 << 54))
+    code(mut ram, 0x6000, 0xd503201f)
+    m.cpu.pstate = 5
+    assert data(mut m, mut ram, 0x2000, 4, .None)? == 0xd503201f
+    let _ = data(mut m, mut ram, 0x2004, 4, .Some(1))?
+    assert (try fetch_cached(mut m, ram, 0x2000)) is .Err(.Abort { access: .Fetch, va: 0x2000, status: 15 })
+    m.cpu.pstate = 0
+    assert data(mut m, mut ram, 0x2000, 4, .None)? == 0xd503201f
+    let _ = data(mut m, mut ram, 0x2004, 4, .Some(2))?
+    assert (try fetch_cached(mut m, ram, 0x2000)) is .Err(.Abort { access: .Fetch, va: 0x2000, status: 15 })
+
+    // 4. Kernel execute after user execute on a user-writable page (implicit PXN).
+    descriptor(mut ram, 0x3018, BASE + 0x7443)
+    code(mut ram, 0x7000, 0xd503201f)
+    m.cpu.pstate = 0
+    assert fetch_cached(mut m, ram, 0x3000)? == 0xd503201f
+    m.cpu.pstate = 5
+    assert (try fetch_cached(mut m, ram, 0x3000)) is .Err(.Abort { access: .Fetch, va: 0x3000, status: 15 })
+
+    // 5. Device memory below BASE still goes through MMIO even after TLB warm-up.
+    descriptor(mut ram, 0x2008, 0x0900_0000 | 0x401)
+    assert receive(mut m.devices, 41)
+    assert receive(mut m.devices, 42)
+    m.cpu.pstate = 5
+    assert data(mut m, mut ram, 0x20_0000, 4, .None)? == 41
+    assert data(mut m, mut ram, 0x20_0000, 4, .None)? == 42
+    let _ = data(mut m, mut ram, 0x20_0000, 4, .Some(65))?
+    assert m.devices.output == 0x141
+}

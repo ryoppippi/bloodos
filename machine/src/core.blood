@@ -5,6 +5,7 @@ priv const IRQ_MASK: u64 = 0x80
 priv fn reset(mut b: Board, entry: u32) {
     b.cpu = Cpu { pc: entry.to_u64(), pstate: DAIF | 5 }
     b.devices = Devices {}
+    invalidate_tlb(mut b.tlb)
 }
 
 priv fn abort(mut c: Cpu, access: Access, va: u64, status: u64) {
@@ -24,55 +25,64 @@ priv fn abort(mut c: Cpu, access: Access, va: u64, status: u64) {
 
 priv fn branch(mut b: Board, i: u32, next: u64) -> u64 fails { Fault } {
     let pc = b.cpu.pc
-    let d = i & 31
-    let n = (i >> 5) & 31
+    if (i & 0xff000010) == 0x54000000 {
+        if condition(b.cpu, i & 15) {
+            return pc.wrapping_add(sign(((i >> 5) & 0x7ffff).to_u64(), 19) << 2)
+        }
+        return next
+    }
     if (i & 0x7c000000) == 0x14000000 {
         if (i >> 31) != 0 { b.cpu.x[30] = next }
         return pc.wrapping_add(sign((i & 0x03ffffff).to_u64(), 26) << 2)
     }
-    let offset = sign(((i >> 5) & 0x7ffff).to_u64(), 19) << 2
-    if (i & 0xff000010) == 0x54000000 {
-        return if condition(b.cpu, i & 15) { pc.wrapping_add(offset) } else { next }
-    }
-    let nonzero = ((i >> 24) & 1) != 0
     if (i & 0x7e000000) == 0x34000000 {
-        let width = if (i >> 31) == 0 { 32u32 } else { 64u32 }
-        let value = reg(b.cpu, d) & mask(width)
-        return if (value != 0) == nonzero { pc.wrapping_add(offset) } else { next }
+        let value = if (i >> 31) == 0 { reg(b.cpu, i & 31) & 0xffffffff } else { reg(b.cpu, i & 31) }
+        if (value != 0) == (((i >> 24) & 1) != 0) {
+            return pc.wrapping_add(sign(((i >> 5) & 0x7ffff).to_u64(), 19) << 2)
+        }
+        return next
     }
     if (i & 0x7e000000) == 0x36000000 {
         let bit = ((i >> 26) & 32) | ((i >> 19) & 31)
-        if (((reg(b.cpu, d) >> bit) & 1) != 0) == nonzero {
+        if (((reg(b.cpu, i & 31) >> bit) & 1) != 0) == (((i >> 24) & 1) != 0) {
             return pc.wrapping_add(sign(((i >> 5) & 0x3fff).to_u64(), 14) << 2)
         }
         return next
     }
     let op = i & 0xfffffc1f
     if op == 0xd61f0000 || op == 0xd63f0000 || op == 0xd65f0000 {
-        let target = reg(b.cpu, n)
+        let target = reg(b.cpu, (i >> 5) & 31)
         if op == 0xd63f0000 { b.cpu.x[30] = next }
         return target
     }
     system(mut b, i, next)?
 }
 
-priv fn cycle(mut b: Board, mut ram: [u8]) -> u64 fails { Fault } {
+priv fn cycle(mut b: Board, mut ram: [u8], mut fetch_tag: u64, mut fetch_off: u64, mut last_i: u32) -> u64 fails { Fault } {
     let pc = b.cpu.pc
-    b.cpu.instruction = 0
-    let i = fetch(b.cpu, ram, pc)?
-    b.cpu.instruction = i
+    last_i = 0
+    if (pc & 3) != 0 { fail .PcAlignment }
+    let tag = (pc & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+    let i = if fetch_tag == tag {
+        std.bytes.load_u32_le(ram, fetch_off | (pc & 4095))
+    } else {
+        fetch_slow(mut b, ram, pc, tag, mut fetch_tag, mut fetch_off)?
+    }
+    last_i = i
     let next = pc.wrapping_add(4)
     match (i >> 25) & 15 {
         4 | 6 | 12 | 14 => transfer(mut b, mut ram, i)?
-        5 | 8 | 9 | 13 => integer(mut b.cpu, i)?
+        8 | 9 => integer_imm(mut b.cpu, i)?
+        5 => integer_reg_dp(mut b.cpu, i)?
+        13 => integer_reg_misc(mut b.cpu, i)?
         10 | 11 => return branch(mut b, i, next)?
         _ => fail .Unsupported
     }
     next
 }
 
-priv fn attempt(mut b: Board, mut ram: [u8]) {
-    let next = cycle(mut b, mut ram) catch {
+priv fn attempt(mut b: Board, mut ram: [u8], mut fetch_tag: u64, mut fetch_off: u64, mut last_i: u32) {
+    let next = cycle(mut b, mut ram, mut fetch_tag, mut fetch_off, mut last_i) catch {
         Fault.Unsupported => {
             if user(b.cpu) {
                 b.cpu.esr = 1u64 << 25
@@ -98,12 +108,19 @@ priv fn attempt(mut b: Board, mut ram: [u8]) {
 }
 
 priv fn run_until_output(mut b: Board, mut ram: [u8], mut remaining: u32) -> u32 {
+    sync_irq(mut b.devices)
+    let fetch_tag = 0u64
+    let fetch_off = 0u64
+    let last_i = b.cpu.instruction
     while remaining != 0 && b.cpu.stopped == 0 {
         if b.cpu.waiting {
-            if !wake(mut b.devices) { return 1 }
+            if !wake(mut b.devices) {
+                b.cpu.instruction = last_i
+                return 1
+            }
             b.cpu.waiting = false
         }
-        if (b.cpu.pstate & IRQ_MASK) == 0 {
+        if (b.cpu.pstate & IRQ_MASK) == 0 && b.devices.clock >= b.devices.irq_at {
             let irq = pending(b.devices)
             if irq != 1023 {
                 let pc = b.cpu.pc
@@ -113,9 +130,10 @@ priv fn run_until_output(mut b: Board, mut ram: [u8], mut remaining: u32) -> u32
         }
         b.devices.clock = b.devices.clock.wrapping_add(1)
         remaining -= 1
-        attempt(mut b, mut ram)
+        attempt(mut b, mut ram, mut fetch_tag, mut fetch_off, mut last_i)
         if b.devices.output != 0 { break }
     }
+    b.cpu.instruction = last_i
     if b.cpu.waiting && !can_wake(b.devices) { return 1 }
     b.cpu.stopped
 }
