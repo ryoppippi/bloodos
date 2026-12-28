@@ -2,6 +2,8 @@
 
 Each section starts from a fresh boot. Run `nix run .` for QEMU, `nix run . -- shell --wasm` for the Wasm CPU, or open the page with `nix run .#web`.
 
+![Two inner machines after a fork. One prints RED, the other BLUE.](images/twins.png)
+
 ## Try the fork by hand
 
 Start a fresh shell with `nix run .`, `nix run . -- shell --wasm` or **Reboot**. In the browser, **Twins** sends the same `twins` command as the launcher. Opening `bloodos.html#twins` runs it once on first boot. To choose your own words, follow these steps instead.
@@ -18,7 +20,7 @@ Use the PIDs printed by the shell if you have already run other commands. Ctrl+Z
 
 For a shorter tour, run `nix run . -- demo`. An ARM64 app draws the Mandelbrot set, two processes exchange text through a pipe and the kernel stops a process that tries to read privileged memory. The launcher compares every serial byte from QEMU and Wasm through shutdown. **Demo** in the browser runs the commands and leaves the shell open.
 
-![An ARM64 Mandelbrot application followed by a pipeline and a denied kernel read](demo.png)
+![An ARM64 Mandelbrot application followed by a pipeline and a denied kernel read](images/demo.png)
 
 ### Fork a machine while it is working
 
@@ -28,6 +30,8 @@ The board does not have to be idle. Start a prime search inside it, detach and g
 2. Type `bg 3`. Run `ps` twice. The slice count for the board keeps growing while you type.
 3. Type `fork 3`. The copy is live too, and its prime search carries on from the same number.
 4. Type `nest 3`, then `kill 3` to stop the search in this copy only. Detach, type `nest 4` and run `ps`. The other search is still going.
+
+![The process table lists two live boards. Their slice counts grow while the outer shell stays usable.](images/background.png)
 
 Anything a background board prints waits in the outer kernel until you return with `nest`. The kernel keeps the newest 1,024 bytes per board and says so if it had to drop earlier lines.
 
@@ -40,6 +44,8 @@ cat 3:world
 cat 4:world | upper > note
 wc -c < 3:world
 ```
+
+![The outer shell reads RED from PID 3 and saves the lower-case contents of PID 4. The half-typed command in PID 4 is still there.](images/pipe.png)
 
 The outer kernel asks the inner shell for its directory over the serial console, checks the reply and feeds the file to the pipe. An unfinished command at the inner prompt stays where it was. Reading wakes a frozen board, as `bg` does. You can only read, so a pipe never writes into another OS. Copy a file out this way and **Save RAM** will keep it.
 

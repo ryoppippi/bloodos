@@ -8,7 +8,7 @@ Blood has no bare-metal target. We found a way round that and wrote a kernel. Th
 nix run . -- twins
 ```
 
-![The nested BloodOS prompt splits in two. PID 3 reads RED, PID 4 reads BLUE and both still share seven of nine RAM blocks.](docs/twins.png)
+![The nested BloodOS prompt splits in two. PID 3 reads RED, PID 4 reads BLUE and both still share seven of nine RAM blocks.](docs/images/twins.png)
 
 BloodOS types `write world ` inside the inner machine and stops before Enter. The outer kernel copies the running CPU and shares its memory until one side writes. One copy finishes the line with `RED`, the other with `BLUE`. Type `nest 3` or `nest 4` to step into either one, and Ctrl+Z to step out.
 
@@ -41,11 +41,14 @@ pub fn start() needs { Mmio } {
 ```
 
 ```sh
-nix develop
-blood run -- metal metal/hello -o build/metal-hello.elf
+nix run .#metal -- metal/hello
 ```
 
-The result boots on QEMU's ARM64 `virt` board with nothing underneath it. [metal/](metal/README.md) holds the start-up code, a pre-emptive two-task example and a list of the compiler flags with what broke when we removed each one. BloodOS is built from the same files.
+That builds it and boots it on QEMU's ARM64 `virt` board with nothing underneath. Start your own with `nix flake init -t` or `just new`, and follow [Your first kernel](docs/first-kernel.md) from an empty folder to this picture.
+
+<img src="docs/images/rule110.png" width="300" alt="Rule 110 drawn by a kernel written in Blood">
+
+[metal/](metal/README.md) holds the start-up code, a pre-emptive two-task example and a list of the compiler flags with what broke when we removed each one. BloodOS is built from the same files.
 
 ## What is written in Blood
 
@@ -67,6 +70,8 @@ nix run . -- witness
 
 Two kernels try to append 512 bytes to a file that holds one. Both refuse. In one of them the file is now empty. A [one-line change](tools/witness.blood) causes it, and the type checker accepts that line. Blood's [model checker](docs/verification.md#a-failure-the-model-catches) runs the real file code through every state of a small directory and finds the loss at build time.
 
+![Two kernels side by side. Both refuse the append, but the file is 1 byte long in the original and 0 bytes in the changed kernel.](docs/images/proof.png)
+
 This works because Blood makes hardware access part of a function's signature. Scheduling decisions, page allocation and the file code need no hardware, so the models can call the same functions that the kernel does. [What the models cover, and what they do not](docs/verification.md)
 
 ## Try more
@@ -80,7 +85,7 @@ This works because Blood makes hardware access part of a function's signature. S
 | `nix run . -- lab` | A local editor and compiler for Blood apps |
 | `nix run .#verify` | Thirteen finite models and eight programs the compiler must reject |
 
-It needs an Apple silicon Mac, or ARM64 or x86-64 Linux, with Nix flakes enabled. The [guide](docs/guide.md) covers forking by hand, running machines in the background, pipes between two operating systems, saving files and writing apps. The [design notes](docs/design.md) explain how it works, and a [comparison](comparison/README.md) puts the first experiment next to the same one in Rust.
+It needs an Apple silicon Mac, or ARM64 or x86-64 Linux, with Nix flakes enabled. All documentation is listed in [docs/](docs/README.md). The [guide](docs/guide.md) covers forking by hand, running machines in the background, pipes between two operating systems, saving files and writing apps. The [design notes](docs/design.md) explain how it works, and a [comparison](comparison/README.md) puts the first experiment next to the same one in Rust.
 
 BloodOS is an experiment on one core with its own ABI. It does not run Linux programs, and RAM files disappear at shutdown unless you save them. Use trusted code only. Neither the compiler nor the launcher is a sandbox for hostile input.
 
