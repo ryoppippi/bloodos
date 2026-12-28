@@ -82,6 +82,15 @@ check:
 release:
     @release
 
+# Publish the offline page to bloodos.ryoppippi.com
+[script("sh")]
+deploy:
+    set -eu
+    page=$(nix build .#release --no-link --print-out-paths)/bloodos.html
+    mkdir -p build/site
+    install -m 644 "$page" build/site/index.html
+    exec bunx cf deploy build/site
+
 # Format Nix sources and this recipe file
 fmt:
     @fmt
