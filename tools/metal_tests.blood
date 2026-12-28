@@ -7,3 +7,8 @@ test "the freestanding link excludes the hosted runtime and stale objects" {
         assert !app_shard(file)
     }
 }
+
+test "constant modules are compiled without counting as application code" {
+    assert const_shard("0000-const_shard_0.ll") && !app_shard("0000-const_shard_0.ll")
+    assert !const_shard("0001-shard_0.ll") && !const_shard("0002-const_shard_0.ll.o")
+}

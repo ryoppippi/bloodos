@@ -92,6 +92,7 @@ priv fn test_machine() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.s
     check_package("frontend", false)?
     build_probes()?
     for name in ["hello", "timer"] { metal_image("metal/$name", "build/metal-$name.elf")? }
+    metal_image("test/metal/constants", "build/metal-constants.elf")?
     let args = timed_qemu(["build/exceptions.elf"])?
     record_qemu("build/exceptions.log", capture(".", args)?)?
     run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs", "test/life.mjs", "test/nest.mjs", "test/background.mjs", "test/pull.mjs", "test/metal.mjs"])?

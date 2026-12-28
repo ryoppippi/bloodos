@@ -7,7 +7,8 @@ import { createMachine } from '../web/vm.mjs'
 
 const wasm = readFileSync('build/machine.wasm')
 
-for (const [name, expected, interrupts] of [['hello', 'Hello from Blood!\n', 0], ['timer', 'ABABAB\n', 6]]) {
+for (const [name, expected, interrupts] of [['hello', 'Hello from Blood!\n', 0], ['timer', 'ABABAB\n', 6],
+  ['constants', 'red  ff0000\nblue 0000ff\n', 0]]) {
   test(`the ${name} kernel prints the same bytes on QEMU and Wasm, then powers off`, () => {
     const path = `build/metal-${name}.elf`
     const [command, ...args] = qemu
