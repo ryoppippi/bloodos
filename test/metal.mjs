@@ -18,13 +18,14 @@ function rule110(size) {
   return text
 }
 
-for (const [name, expected, interrupts] of [['hello', 'Hello from Blood!\n', 0], ['timer', 'ABABAB\n', 6],
+for (const [name, expected, interrupts, input = ''] of [['hello', 'Hello from Blood!\n', 0], ['timer', 'ABABAB\n', 6],
   ['rule110', rule110(48), 0],
-  ['constants', 'red  ff0000\nblue 0000ff\n', 0]]) {
+  ['constants', 'red  ff0000\nblue 0000ff\n', 0],
+  ['echo', '>HI\n', 0, 'hi\r']]) {
   test(`the ${name} kernel prints the same bytes on QEMU and Wasm, then powers off`, () => {
     const path = `build/metal-${name}.elf`
     const [command, ...args] = qemu
-    const emulated = spawnSync(command, [...args, path], { timeout: 10000 })
+    const emulated = spawnSync(command, [...args, path], { input, timeout: 10000 })
     // QEMU exits with status 0 when the timeout terminates it, so a hang shows only here.
     assert.ifError(emulated.error)
     assert.equal(emulated.status, 0, String(emulated.stderr))
@@ -32,6 +33,7 @@ for (const [name, expected, interrupts] of [['hello', 'Hello from Blood!\n', 0],
 
     const serial = []
     const cpu = createMachine(wasm, readFileSync(path), byte => serial.push(byte))
+    for (const byte of Buffer.from(input)) cpu.rx(byte)
     let status = 0
     for (let i = 0; i < 100 && status === 0; i++) status = cpu.step(50000)
     assert.equal(status, 2, `status ${status} at 0x${(cpu.pc() >>> 0).toString(16)}`)

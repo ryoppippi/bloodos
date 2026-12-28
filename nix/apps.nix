@@ -11,10 +11,42 @@
       tools,
       source,
       runner,
+      setup,
       ...
     }:
     let
-      inherit (config.packages) bloodos web;
+      inherit (config.packages) bloodos web machine;
+      metal = pkgs.runCommand "bloodos-metal-layer" { } ''
+        mkdir -p "$out/build"
+        cp -R ${
+          source [
+            ../metal/boot.S
+            ../metal/start.S
+            ../metal/arch.S
+            ../metal/task.S
+            ../metal/runtime.S
+            ../metal/kernel.ld
+            ../metal/page.html
+            ../cli/qemu.json
+            ../web/vm.mjs
+            ../web/THIRD_PARTY_NOTICES.txt
+            ../LICENSE
+          ]
+        }/. "$out/"
+        ln -s ${machine}/machine.wasm "$out/build/machine.wasm"
+      '';
+      pages = pkgs.runCommand "bloodos-kernel-pages" { nativeBuildInputs = tools; } ''
+        ${setup}
+        cp -R ${
+          source [
+            ../metal/rule110
+            ../test/metal/echo
+          ]
+        }/. .
+        mkdir -p "$out"
+        ${builder} metal-package ${metal} metal/rule110 -o "$out/rule110.html"
+        ${builder} metal-package ${metal} test/metal/echo -o "$out/echo.html"
+      '';
       darwin = pkgs.stdenv.hostPlatform.isDarwin;
       opener = if darwin then "/usr/bin/open" else "${pkgs.xdg-utils}/bin/xdg-open";
       launch =
@@ -36,12 +68,14 @@
             ../test/browser-engine.cjs
             ../test/browser.cjs
             ../test/browser-lab.cjs
+            ../test/kernel-page.cjs
             ../test/lab.mjs
             ../test/http-bridge.mjs
           ]
         }/test "$out/test"
         ln -s ${runner}/cli "$out/cli"
         ln -s ${runner}/build "$out/build"
+        ln -s ${pages} "$out/pages"
       '';
       chrome =
         if darwin then
@@ -98,18 +132,8 @@
         web =
           launch "web" "Open the offline console"
             ''--add-flags "open-page ${web}/bloodos.html ${opener}"'';
-        metal = launch "metal" "Build a Blood package as a kernel and boot it in QEMU" ''
-          --add-flags "metal-package ${
-            source [
-              ../metal/boot.S
-              ../metal/start.S
-              ../metal/arch.S
-              ../metal/task.S
-              ../metal/runtime.S
-              ../metal/kernel.ld
-              ../cli/qemu.json
-            ]
-          }" \
+        metal = launch "metal" "Build a Blood package as a kernel and boot it" ''
+          --add-flags "metal-package ${metal}" \
           --prefix PATH : ${lib.makeBinPath (tools ++ [ pkgs.qemu ])}
         '';
         verify = launch "verify" "Run the Blood models and compiler rejection tests" ''

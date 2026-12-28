@@ -104,7 +104,31 @@ Then replace the body of `start`.
 
 `step` declares no `needs`, so it cannot touch the hardware. You can test it on your own computer like any other function. Put a `test "…" { … }` block next to it and run `blood test` in the package. The finished program is in [metal/rule110](../metal/rule110/src/kernel.blood).
 
-## 5. Go further
+## 5. Put it in a browser
+
+Ask for an `.html` file instead of an ELF.
+
+```sh
+just metal my-kernel -o my-kernel.html
+```
+
+Open the file. Your kernel boots in the page.
+
+<img src="images/kernel-page.png" width="420" alt="The Rule 110 kernel running in a browser page with a Reboot button">
+
+There is no QEMU this time. The page holds your kernel and an ARM64 CPU, about 70 KB in total. That CPU is [written in Blood as well](../machine/README.md). The page works offline and needs no server, so you can send it to someone. It passes your key presses to the serial port.
+
+| | In a terminal | In a browser |
+| --- | --- | --- |
+| Command | `just metal my-kernel` | `just metal my-kernel -o my-kernel.html` |
+| Without a checkout | `nix run <bloodos>#metal` | `nix run <bloodos>#metal -- -o my-kernel.html` |
+| CPU | QEMU | The Blood CPU in WebAssembly |
+| Needs | Nix | Any current browser |
+| Stop it | Ctrl+C | Close the page |
+
+The Blood CPU supports the integer instructions that the compiler emits for these kernels. If it meets another one, the page says so.
+
+## 6. Go further
 
 - **Run two things at once.** [metal/timer](../metal/timer/src/kernel.blood) starts two endless loops and uses the timer interrupt to switch between them. It prints `ABABAB`.
 - **Keep the file.** `just metal my-kernel -o kernel.elf` writes the kernel instead of booting it.

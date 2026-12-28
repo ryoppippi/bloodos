@@ -1,0 +1,6 @@
+Package {
+    name: "kernel"
+    src: "src"
+    entry: "kernel.start"
+    ffi: Ffi { symbols: ["kernel_main", "mmio_read", "mmio_write"] }
+}

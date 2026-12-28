@@ -1,6 +1,14 @@
 # Using BloodOS
 
-Each section starts from a fresh boot. Run `nix run .` for QEMU, `nix run . -- shell --wasm` for the Wasm CPU, or open the page with `nix run .#web`.
+BloodOS runs in a terminal or in a browser. It is the same kernel file in all three rows.
+
+| Where | Start it | What runs the kernel |
+| --- | --- | --- |
+| Terminal | `nix run .` | QEMU |
+| Terminal | `nix run . -- shell --wasm` | The CPU written in Blood, in Node.js |
+| Browser | `nix run .#web` | The CPU written in Blood, in the page |
+
+The browser page is one file and works offline. It adds buttons, a processor panel, a file drop and touch controls. The terminal can save files on exit, compile apps and serve HTTP. The commands below work in both. Each section starts from a fresh boot.
 
 ![Two inner machines after a fork. One prints RED, the other BLUE.](images/twins.png)
 

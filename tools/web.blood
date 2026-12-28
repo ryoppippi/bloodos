@@ -36,13 +36,32 @@ priv fn embed_examples() -> str needs { std.sys.Fs } fails { std.sys.IoError, st
     std.text.replace("{$items}", "<", "\\u003c")
 }
 
+priv fn notices(root: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
+    let licence = std.sys.Fs.read_text("$root/LICENSE")?
+    let third = std.sys.Fs.read_text("$root/web/THIRD_PARTY_NOTICES.txt")?
+    let text = "$licence\n$third"
+    if std.text.contains(text, "--") { fail Problem { message: "Invalid comment in licence notices" } }
+    "<!--\n$text-->"
+}
+
+priv fn escaped(text: str) -> str {
+    std.text.replace(std.text.replace(text, "&", "&amp;"), "<", "&lt;")
+}
+
+// One file with a kernel and the CPU that runs it.
+priv fn kernel_page(root: str, name: str, elf: str) -> str needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let html = std.sys.Fs.read_text("$root/metal/page.html")?
+    html = std.text.replace(html, "__KERNEL_NAME__", escaped(name))
+    html = embed(html, "<!--__NOTICES__-->", notices(root)?)?
+    html = embed(html, "/*__BLOODOS_VM__*/", inline_script(std.sys.Fs.read_text("$root/web/vm.mjs")?)?)?
+    html = embed(html, "__MACHINE_BASE64__", std.enc.base64_str(std.sys.Fs.read("$root/build/machine.wasm")?, .Standard))?
+    embed(html, "__KERNEL_BASE64__", std.enc.base64_str(std.sys.Fs.read(elf)?, .Standard))?
+}
+
 priv fn pack() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
     let html = std.sys.Fs.read_text("web/index.html")?
-    let licence = std.sys.Fs.read_text("LICENSE")?
-    let third = std.sys.Fs.read_text("web/THIRD_PARTY_NOTICES.txt")?
-    let notices = "$licence\n$third"
-    if std.text.contains(notices, "--") { fail Problem { message: "Invalid comment in licence notices" } }
-    html = embed(html, "<!--__NOTICES__-->", "<!--\n$notices-->")?
+    html = embed(html, "<!--__NOTICES__-->", notices(".")?)?
     html = embed(html, "/*__BLOODOS_LAB_STYLE__*/", std.sys.Fs.read_text("web/lab.css")?)?
     html = embed(html, "/*__BLOODOS_VM__*/", inline_script(std.sys.Fs.read_text("web/vm.mjs")?)?)?
     html = embed(html, "/*__BLOODOS_BOOT__*/", inline_script(std.sys.Fs.read_text("web/frontend.mjs")?)?)?

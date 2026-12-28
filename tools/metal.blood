@@ -151,9 +151,9 @@ priv fn metal(layer: str, args: [str]) -> u8 needs { std.sys.Fs, std.sys.Process
         } else if i == 0 && !std.text.starts_with(args[i], "-") {
             package = args[i].clone()
             i += 1
-        } else { fail Problem { message: "Usage: metal [PACKAGE-DIR] [-o FILE.elf]" } }
+        } else { fail Problem { message: "Usage: metal [PACKAGE-DIR] [-o FILE.elf | -o FILE.html]" } }
     }
-    if output is .Some(file) {
+    if output is .Some(file) && !std.text.ends_with(file, ".html") {
         metal_kernel(layer, package, file)?
         return 0
     }
@@ -161,6 +161,12 @@ priv fn metal(layer: str, args: [str]) -> u8 needs { std.sys.Fs, std.sys.Process
     defer std.test.TempDir.close(move temp)?
     let image = "${temp.path()}/kernel.elf"
     metal_kernel(layer, package, image)?
+    if output is .Some(file) {
+        if layer == "." && stale("build/machine.wasm", ["machine/src", "machine/package.blood"])? { wasm("machine")? }
+        let name = std.path.file_name(std.sys.Fs.resolve(package)?) ?? "kernel"
+        std.sys.write_text(file, kernel_page(layer, name, image)?)?
+        return 0
+    }
     let boot: Vec<str> = Vec.new()
     for arg in qemu_command("$layer/cli/qemu.json")? {
         // The BloodOS shell reads Ctrl+C itself. Here it has to stop a kernel that hangs.

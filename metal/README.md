@@ -8,7 +8,7 @@ Blood 0.0.24 has no bare-metal target. This directory is the way round it that B
 nix run .#metal -- metal/hello
 ```
 
-In `nix develop`, `just metal metal/hello` does the same. Add `-o kernel.elf` to keep the file instead of booting it. New to this? Start with [Your first kernel](../docs/first-kernel.md).
+In `nix develop`, `just metal metal/hello` does the same. Add `-o kernel.elf` to keep the file instead of booting it, or `-o kernel.html` for a page that boots it in a browser. New to this? Start with [Your first kernel](../docs/first-kernel.md).
 
 ```sh
 just metal metal/hello -o build/metal-hello.elf
@@ -43,6 +43,7 @@ qemu-system-aarch64 -machine virt,gic-version=2 -cpu cortex-a53 \
 | [task.S](task.S) | The vector table and `run_task` |
 | [boot.S](boot.S) | The three files above as one object. BloodOS has [its own](../boot.S), which adds paging |
 | [runtime.S](runtime.S) | The memory and trap symbols that compiled Blood expects |
+| [page.html](page.html) | The browser page for `-o FILE.html` |
 | [kernel.ld](kernel.ld) | Load address, sections and a 128 KiB stack |
 
 `run_task(context, ticks)` arms the timer and enters EL0. It returns `0x100000000` for an interrupt and the exception syndrome for anything a task does synchronously. [timer](timer/src/kernel.blood) shows the register layout of the context and the GIC setup, which is the kernel's job.

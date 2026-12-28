@@ -44,7 +44,7 @@ pub fn start() needs { Mmio } {
 nix run .#metal -- metal/hello
 ```
 
-That builds it and boots it on QEMU's ARM64 `virt` board with nothing underneath. Start your own with `nix flake init -t` or `just new`, and follow [Your first kernel](docs/first-kernel.md) from an empty folder to this picture.
+That builds it and boots it on QEMU's ARM64 `virt` board with nothing underneath. Add `-o kernel.html` and you get a web page that boots it on the Blood CPU instead. Start your own with `nix flake init -t` or `just new`, and follow [Your first kernel](docs/first-kernel.md) from an empty folder to this picture.
 
 <img src="docs/images/rule110.png" width="300" alt="Rule 110 drawn by a kernel written in Blood">
 

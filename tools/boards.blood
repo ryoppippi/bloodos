@@ -92,7 +92,7 @@ priv fn test_machine() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.s
     check_package("frontend", false)?
     build_probes()?
     for name in ["hello", "timer", "rule110"] { metal_image("metal/$name", "build/metal-$name.elf")? }
-    metal_image("test/metal/constants", "build/metal-constants.elf")?
+    for name in ["constants", "echo"] { metal_image("test/metal/$name", "build/metal-$name.elf")? }
     let args = timed_qemu(["build/exceptions.elf"])?
     record_qemu("build/exceptions.log", capture(".", args)?)?
     run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs", "test/life.mjs", "test/nest.mjs", "test/background.mjs", "test/pull.mjs", "test/metal.mjs"])?
@@ -104,6 +104,7 @@ priv fn browser_suite(suite: BrowserSuite) needs { std.sys.Process }
     fails { std.sys.IoError, Problem } {
     if suite.mode != "lab" {
         run(["node", "${suite.project}/test/browser.cjs", "${suite.project}/build/bloodos.html", suite.engine.clone()])?
+        run(["node", "${suite.project}/test/kernel-page.cjs", "${suite.project}/pages", suite.engine.clone()])?
     }
     if suite.mode != "offline" {
         run_at(suite.project, ["node", "--test", "test/lab.mjs", "test/http-bridge.mjs"])?
