@@ -1,0 +1,64 @@
+name: Check
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+  # setup-nix uses this to skip evicted cache packs.
+  actions: read
+
+jobs:
+  check:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS minutes cost ten times as much, so branches run on Linux alone.
+        include: >-
+          ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '[
+            {"system": "x86_64-linux", "runner": "ubuntu-24.04", "browser": "test-firefox"},
+            {"system": "aarch64-linux", "runner": "ubuntu-24.04-arm", "browser": "test-firefox"},
+            {"system": "aarch64-darwin", "runner": "macos-15", "browser": "test-webkit"}
+          ]' || '[
+            {"system": "x86_64-linux", "runner": "ubuntu-24.04", "browser": "test-firefox"},
+            {"system": "aarch64-linux", "runner": "ubuntu-24.04-arm", "browser": "test-firefox"}
+          ]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: x-ryoppippi/setup-nix@4307512a7a89ac90f1268b1a4f3e138df1b1a29b # v0.0.11
+        with:
+          cache-scope: ${{ matrix.system }}
+      - run: nix flake check --no-write-lock-file --print-build-logs
+      - run: nix build --no-write-lock-file
+      - run: nix run . -- demo
+      - run: nix run .#test-browser
+      - run: nix run .#${{ matrix.browser }}
+      - run: cp -L result/SHA256SUMS "SHA256SUMS-${{ matrix.system }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sums-${{ matrix.system }}
+          path: SHA256SUMS-*
+
+  identical:
+    name: Compare release files
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sums-*
+          merge-multiple: true
+      - run: |
+          cat SHA256SUMS-x86_64-linux
+          for sums in SHA256SUMS-*; do cmp SHA256SUMS-x86_64-linux "$sums"; done
