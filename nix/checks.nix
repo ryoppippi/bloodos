@@ -121,7 +121,7 @@
               ../web
               ../sdk/app.ld
               ../kernel.ld
-              ../runtime.S
+              ../metal
               ../cli/qemu.json
             ]
           }/. .

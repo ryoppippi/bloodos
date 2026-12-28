@@ -1,0 +1,19 @@
+namespace kernel
+
+priv extern service Mmio {
+    fn read(address: u64) -> u32 = "mmio_read"
+    fn write(address: u64, value: u32) = "mmio_write"
+}
+
+priv const UART: u64 = 0x09000000
+
+priv fn put(byte: u8) needs { Mmio } {
+    while (Mmio.read(UART + 0x18) & 0x20) != 0 {}
+    Mmio.write(UART, byte.to_u32())
+}
+
+@c_fn("kernel_main", signal_safe: true)
+pub fn start() needs { Mmio } {
+    let greeting: [u8] = "Hello from Blood!\n"
+    for byte in greeting { put(byte) }
+}

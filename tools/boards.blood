@@ -83,17 +83,18 @@ priv fn build_probes() needs { std.sys.Process } fails { std.sys.IoError, Proble
     run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "test/pages.S", "-o", "build/pages.o"])?
     run(["ld.lld", "-z", "max-page-size=4096", "-T", "sdk/app.ld", "build/pages.o", "-o", "build/pages.elf"])?
     run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "test/runtime.S", "-o", "build/test-runtime.o"])?
-    run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "runtime.S", "-o", "build/lib-runtime.o"])?
+    run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "metal/runtime.S", "-o", "build/lib-runtime.o"])?
     run(["ld.lld", "-T", "kernel.ld", "build/test-runtime.o", "build/lib-runtime.o", "-o", "build/runtime.elf"])?
 }
 
-priv fn test_machine() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed, Problem } {
+priv fn test_machine() needs { std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed, Problem } {
     check_package("machine", false)?
     check_package("frontend", false)?
     build_probes()?
+    for name in ["hello", "timer"] { metal_image("metal/$name", "build/metal-$name.elf")? }
     let args = timed_qemu(["build/exceptions.elf"])?
     record_qemu("build/exceptions.log", capture(".", args)?)?
-    run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs", "test/life.mjs", "test/nest.mjs", "test/background.mjs", "test/pull.mjs"])?
+    run(["node", "--test", "test/machine.mjs", "test/worker.mjs", "test/boot.mjs", "test/apps.mjs", "test/life.mjs", "test/nest.mjs", "test/background.mjs", "test/pull.mjs", "test/metal.mjs"])?
 }
 
 priv struct BrowserSuite { project: str, launcher: str, engine: str, mode: str }

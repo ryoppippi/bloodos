@@ -25,7 +25,7 @@ priv fn baseline(work: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
     let out = "build/comparison"
     std.sys.Fs.create_dir("$first/build")?
     // The original checkpoint linked only the app shards. An intermediate link changes AArch64 relaxation.
-    let parts = objects(.{ dir: first.clone() }, .{ build: "$first/build", name: "kernel", entry: "kernel.start" }, false)?
+    let parts = objects(.{ dir: first.clone() }, .{ build: "$first/build", name: "kernel", entry: .Some("kernel.start") }, false)?
     run_at(first, ["clang", "--target=aarch64-none-elf", "-c", "boot.S", "-o", "build/boot.o"])?
     let link: Vec<str> = ["ld.lld", "--gc-sections", "-T", "$first/kernel.ld", "$first/build/boot.o"]
     for object in parts { link.push(object.clone()) }

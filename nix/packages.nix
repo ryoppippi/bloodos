@@ -49,7 +49,7 @@
         ../sdk/package.blood
         ../sdk/start.S
         ../sdk/app.ld
-        ../runtime.S
+        ../metal/runtime.S
         ../guest/src/abi.blood
       ];
       sdk = pkgs.runCommand "bloodos-sdk" { } ''

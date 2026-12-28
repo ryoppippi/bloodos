@@ -34,11 +34,12 @@ priv fn prepare(action: Action) needs { std.sys.Fs, std.sys.Env, std.sys.Process
     let force = action is .Build
     let page = force || action is .Page
     if force || stale("build/kernel.elf", ["guest/src", "guest/package.blood", "guest/package.lock", "boot.S",
-        "runtime.S", "user.S", "kernel.ld", "user.ld", "machine/src", "nest", "tools/build.blood", "tools/sdk.blood"])? {
+        "metal/start.S", "metal/arch.S", "metal/task.S", "metal/runtime.S", "metal/kernel.ld", "user.S", "kernel.ld",
+        "user.ld", "machine/src", "nest", "tools/metal.blood", "tools/build.blood", "tools/sdk.blood"])? {
         image()?
     }
     for name in ["machine", "frontend"] {
-        if force || stale("build/$name.wasm", ["$name/src", "$name/package.blood", "tools/build.blood"])? {
+        if force || stale("build/$name.wasm", ["$name/src", "$name/package.blood", "tools/metal.blood", "tools/build.blood"])? {
             wasm(name)?
         }
     }
@@ -56,8 +57,8 @@ priv fn prepare(action: Action) needs { std.sys.Fs, std.sys.Env, std.sys.Process
         if !needed { continue }
         let source = "examples/$name.blood"
         let output = "build/$name.elf"
-        if force || stale(output, [source.clone(), "guest/src/abi.blood", "runtime.S", "sdk",
-            "tools/sdk.blood", "tools/build.blood"])? {
+        if force || stale(output, [source.clone(), "guest/src/abi.blood", "metal/runtime.S", "sdk",
+            "tools/sdk.blood", "tools/metal.blood", "tools/build.blood"])? {
             build_app(source, output)?
         }
     }

@@ -1,0 +1,69 @@
+namespace kernel
+
+priv extern service Mmio {
+    fn read(address: u64) -> u32 = "mmio_read"
+    fn write(address: u64, value: u32) = "mmio_write"
+}
+
+// metal/task.S saves and restores registers at these offsets.
+@repr(C)
+priv struct Context {
+    x: [u64; 31] = [0; 31]
+    pc: u64
+    pstate: u64 = 0
+    sp: u64 = 0
+    tpidr: u64 = 0
+}
+
+priv extern service Cpu {
+    fn task_entry() -> u64 = "task_entry"
+    fn timer_hz() -> u64 = "timer_hz"
+    fn stop_timer() = "timer_stop"
+    fn run_task(mut context: Context, ticks: u64) -> u64 = "run_task"
+}
+
+priv const UART: u64 = 0x09000000
+priv const GICD: u64 = 0x08000000
+priv const GICC: u64 = 0x08010000
+priv const TIMER_IRQ: u32 = 30
+priv const FROM_IRQ: u64 = 0x100000000
+
+priv fn put(byte: u8) needs { Mmio } {
+    while (Mmio.read(UART + 0x18) & 0x20) != 0 {}
+    Mmio.write(UART, byte.to_u32())
+}
+
+priv fn enable_timer_irq() needs { Mmio } {
+    Mmio.write(GICD + 0x100, 1u32 << TIMER_IRQ)
+    Mmio.write(GICD, 1)
+    Mmio.write(GICC + 4, 0xff)
+    Mmio.write(GICC, 1)
+}
+
+priv fn run_slice(mut context: Context, ticks: u64) -> bool needs { Cpu, Mmio } {
+    let previous = context.x[1]
+    if Cpu.run_task(mut context, ticks) != FROM_IRQ { return false }
+    let ack = Mmio.read(GICC + 0x0c)
+    Cpu.stop_timer()
+    if (ack & 0x3ff) != TIMER_IRQ { return false }
+    Mmio.write(GICC + 0x10, ack)
+    // The task counts in x1, so a larger value shows that it resumed where it stopped.
+    if context.x[1] <= previous { return false }
+    put(context.x[0].to_u8())
+    true
+}
+
+@c_fn("kernel_main", signal_safe: true)
+pub fn start() needs { Cpu, Mmio } {
+    let pc = Cpu.task_entry()
+    let a = Context { pc }
+    let b = Context { pc }
+    a.x[0] = 'A'
+    b.x[0] = 'B'
+    let ticks = Cpu.timer_hz() / 100
+    enable_timer_irq()
+    for _ in 0..3u64 {
+        if !run_slice(mut a, ticks) || !run_slice(mut b, ticks) { return }
+    }
+    put('\n')
+}

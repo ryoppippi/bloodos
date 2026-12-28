@@ -31,7 +31,11 @@ let
     ../guest/blood-lint.json
     ../boot.S
     ../user.S
-    ../runtime.S
+    ../metal/start.S
+    ../metal/arch.S
+    ../metal/task.S
+    ../metal/runtime.S
+    ../metal/kernel.ld
     ../kernel.ld
     ../user.ld
     ../nest

@@ -1,0 +1,127 @@
+namespace bloodos
+
+priv struct Project {
+    dir: str
+    environment: Option<Vec<str>> = .None
+}
+
+priv struct Image {
+    build: str
+    name: str
+    // .None builds the `entry:` named in the package manifest.
+    entry: Option<str> = .None
+}
+
+priv fn decimal(text: [u8]) -> bool {
+    if text.len() == 0 { return false }
+    for byte in text {
+        if !std.text.is_ascii_digit(byte) { return false }
+    }
+    true
+}
+
+priv fn app_shard(file: str) -> bool {
+    let parts = std.text.split(file, "-shard_")
+    if parts.len() != 2 || !decimal(parts[0]) { return false }
+    let tail = std.text.split(parts[1], ".")
+    tail.len() == 2 && tail[1] == "ll" && decimal(tail[0])
+}
+
+priv fn tool(target: Project, args: [str]) needs { std.sys.Process } fails { std.sys.IoError, Problem } {
+    let cmd = command(target.dir, args)
+    cmd.env = target.environment.clone()
+    // A first boot can compile while stdin and stdout already belong to a guest pipeline.
+    cmd.stderr = .Inherit
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status != .Code(0) {
+        fail Problem { message: "${cmd.program} failed (${out.status}) ${out.stdout}" }
+    }
+}
+
+priv fn objects(target: Project, artefact: Image, include_entry: bool) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
+    let build = artefact.build
+    let name = artefact.name
+    let ir = "$build/$name-ir"
+    let emit: Vec<str> = ["env", "BLOOD_CPU=generic", "blood", "build"]
+    if artefact.entry is .Some(entry) { emit.push(entry.clone()) }
+    for arg in ["--target", "linux-arm64", "--emit", "ir", "-o"] { emit.push(arg.clone()) }
+    emit.push(ir.clone())
+    tool(target, emit)?
+    let modules = std.sys.Fs.list(ir)?
+    let files = Vec.new<str>()
+    let shards = 0u64
+    let entries = 0u64
+    // The entry module supplies trap site names. Section GC drops its hosted main.
+    for is_entry in [false, true] {
+        for module in modules {
+            let file = module.name
+            if !std.text.ends_with(file, ".ll") { continue }
+            if is_entry {
+                if !include_entry || !std.text.ends_with(file, "-entry.ll") { continue }
+                entries += 1
+            } else {
+                if !app_shard(file) { continue }
+                shards += 1
+            }
+            let path = "$ir/$file"
+            let object = "$path.o"
+            tool(target, ["clang", "--target=aarch64-none-elf", "-O2", "-ffreestanding", "-mstrict-align",
+                "-mgeneral-regs-only", "-Wno-override-module", "-ffunction-sections", "-fdata-sections",
+                "-c", path, "-o", object.clone()])?
+            files.push(object)
+        }
+    }
+    if shards == 0 || (include_entry && entries != 1) { fail Problem { message: "Missing IR shards or entry in $ir" } }
+    files
+}
+
+priv fn compile(target: Project, artefact: Image) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
+    let link: Vec<str> = ["ld.lld", "-r"]
+    for file in objects(target, artefact, true)? { link.push(file.clone()) }
+    link.push("-o")
+    link.push("${artefact.build}/${artefact.name}.o")
+    tool(target, link)?
+}
+
+priv fn assemble(target: Project, source: str, object: str) needs { std.sys.Process }
+    fails { std.sys.IoError, Problem } {
+    tool(target, ["clang", "--target=aarch64-none-elf", "-c", source.clone(), "-o", object.clone()])?
+}
+
+priv fn link_elf(target: Project, script: str, objects: [str], output: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, Problem } {
+    // A linker script may INCLUDE another one by its path from the repository root.
+    let root = std.sys.Fs.resolve(".")?
+    let args: Vec<str> = ["ld.lld", "--gc-sections", "-z", "max-page-size=4096", "-L", root, "-T", script.clone()]
+    for object in objects { args.push(object.clone()) }
+    args.push("-o")
+    args.push(output.clone())
+    tool(target, args)?
+}
+
+priv fn metal_image(package: str, output: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+    fails { std.sys.IoError, Problem } {
+    let temp = std.test.TempDir.with_prefix("bloodos-metal")?
+    defer std.test.TempDir.close(move temp)?
+    let work = temp.path()
+    let root = std.sys.Fs.resolve(".")?
+    let source = std.sys.Fs.resolve(package)?
+    let target = Project { dir: source.clone() }
+    let assembly: Vec<str> = ["$root/metal/boot.S", "$root/metal/runtime.S"]
+    for entry in std.sys.Fs.list(source)? {
+        if std.text.ends_with(entry.name, ".S") { assembly.push("$source/${entry.name}") }
+    }
+    let linked = objects(target, .{ build: work.clone(), name: "kernel" }, true)?
+    for i in 0..assembly.len() {
+        let object = "$work/$i.o"
+        assemble(target, assembly[i], object)?
+        linked.push(object)
+    }
+    link_elf(target, "$root/metal/kernel.ld", linked, "$work/kernel.elf")?
+    let parent = try { std.path.parent(std.path.join(root, output))? } catch {
+        std.NotFound => fail Problem { message: "Expected a file path, not $output" }
+    }
+    std.sys.Fs.make_dir_all(parent)?
+    std.sys.Fs.write_atomic(output, std.sys.Fs.read("$work/kernel.elf")?)?
+}
