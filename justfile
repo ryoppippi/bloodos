@@ -87,11 +87,12 @@ release:
 deploy:
     set -eu
     page=$(nix build .#release --no-link --print-out-paths)/bloodos.html
+    rm -rf build/site
     mkdir -p build/site
-    install -m 644 "$page" build/site/index.html
+    # The zone adds Cloudflare Web Analytics to the page. The offline file stays closed.
+    sed -e "/http-equiv=\"Content-Security-Policy\"/{s#script-src #script-src https://static.cloudflareinsights.com #;s#connect-src 'none'#connect-src 'self'#;}" "$page" > build/site/index.html
+    grep -q "connect-src 'self'" build/site/index.html
     install -m 644 web/og.jpg web/film.mp4 build/site/
-    # Stop Cloudflare from adding its own scripts to the page.
-    printf '/*\n  Cache-Control: public, max-age=0, must-revalidate, no-transform\n' > build/site/_headers
     exec bunx cf deploy build/site
 
 # Format Nix sources and this recipe file
