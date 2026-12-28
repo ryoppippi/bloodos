@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { bootRecord, serialReader } from '../web/boot.mjs'
-import { session } from './session.mjs'
+import { session, wasmBoard } from './session.mjs'
 
 const nested = { ending: /\nblood> halt\nPASS\n$/, timeout: 30000, slices: 2500 }
 
@@ -93,4 +93,24 @@ test('live exports stay with the outer shell while a board owns the prompt', () 
   assert.ok(frames[0][1].includes('outside'))
   assert.ok(!frames[0][1].includes('inside'))
   assert.match(Buffer.from(text).toString(), /\| blood> cat a\n\| inside\n[\s\S]*\nblood> cat a\noutside\n/)
+})
+
+test('a new board starts without a trace of the one before it', () => {
+  const board = wasmBoard()
+  const marker = 'left-behind-by-the-first-machine'
+  // The nine blocks that a new board maps. The two spares can keep old bytes, because a copy overwrites all of a spare first.
+  const copies = () => [[0x800000, 0x1000000], [0x1200000, 0x1c00000]].reduce((count, [from, to]) => {
+    const pool = Buffer.from(board.ram.buffer, board.ram.byteOffset + from, to - from)
+    for (let at = pool.indexOf(marker); at >= 0; at = pool.indexOf(marker, at + 1)) count++
+    return count
+  }, 0)
+  const nested = count => () => (board.text().match(/^\| BloodOS \| Type help for commands\.$/gm)?.length ?? 0) === count
+
+  board.send('nest\r', nested(1))
+  assert.equal(board.send(`write a ${marker}\r\x1afork 3\rnest 4\rwrite b ${marker}\r\x1akill 3\rkill 4\r`), 1)
+  assert.ok(copies() > 0, 'The marker never reached memory')
+  board.send('nest\r', nested(2))
+  assert.equal(copies(), 0)
+  assert.equal(board.send('ls\rhalt\rhalt\r'), 2)
+  assert.match(board.text(), /\| No RAM files\.\n/)
 })

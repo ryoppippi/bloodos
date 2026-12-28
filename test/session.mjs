@@ -42,6 +42,7 @@ export function wasmBoard() {
   const cpu = createMachine(wasm, kernel, b => { text += String.fromCharCode(b) }, bootRecord())
   return {
     text: () => text,
+    ram: cpu.ram,
     // Status 1 means that nothing is left to schedule, including a background board.
     send(keys, until = () => false) {
       for (const byte of Buffer.from(keys)) assert.equal(cpu.rx(byte), 1)

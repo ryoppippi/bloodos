@@ -36,7 +36,7 @@ priv fn occupied(map: BoardMap) -> u64 {
     mask
 }
 
-// The machine starts with zeroed RAM. A new board maps its blocks read-only, so the first write to each
+// QEMU virt and the Wasm board start with zeroed RAM. A new board maps its blocks read-only, so the first write to each
 // one is seen and only blocks that an earlier board changed need clearing.
 priv fn take_dirty(mut state: System, map: BoardMap) -> u64 {
     let used = state.dirty & occupied(map)

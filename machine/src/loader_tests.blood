@@ -95,3 +95,22 @@ test "kernel entry requires an aligned executable file-backed instruction" {
     descriptor(mut image, 24, 0xffff_ffff_ffff_fffc)
     reject_kernel(image, 5)
 }
+
+test "segments of any length load whole words and odd tails without touching their neighbours" {
+    let image: [u8; 48] = [0; 48]
+    for i in 0..image.len() { image[i] = (i + 1).to_u8() }
+    for start in 0..9u64 {
+        for bytes in 0..18u64 {
+            for extra in [0u64, 1, 7, 8, 17] {
+                let ram: [u8; 48] = [255; 48]
+                copy_words(mut ram, start, image, 3, bytes)
+                clear_words(mut ram, start + bytes, extra)
+                for i in 0..ram.len() {
+                    let expected = if i < start || i >= start + bytes + extra { 255u8 }
+                        else if i < start + bytes { (i - start + 4).to_u8() } else { 0u8 }
+                    assert ram[i] == expected
+                }
+            }
+        }
+    }
+}
