@@ -32,7 +32,7 @@ BloodOS implements its own kernel interface. The browser CPU enters EL1, returns
 
 The process called `board` runs [the same CPU interpreter](../machine/src/core.blood) used by the Wasm build. Here it is compiled to freestanding ARM64 code and runs at EL0. Its [monitor](../nest/monitor.blood) loads a second kernel into 18 MiB of virtual RAM. The inner kernel runs at the interpreter's virtual EL1 and schedules its own EL0 tasks, with its own clock, interrupt controller, UART and page tables. The outer kernel sees one user process.
 
-The build links `core.elf` first. It contains the normal kernel and built-ins. It then embeds that image in the monitor and links the monitor into the outer `kernel.elf`. Only the outer image has a monitor, so a second `nest` inside the board reports that no further board is available. No attached application, boot record or outer files are passed in.
+The build links `core.elf` first. It contains the normal kernel and built-ins. It then embeds that image in the monitor and links the monitor into the outer `kernel.elf`. Only the outer image has a monitor, so a second `nest` inside the board reports that no further board is available. The monitor passes a boot record that turns on the live console and nothing else. The board gets no attached application, input or outer files.
 
 ### The instant of the fork
 
@@ -61,7 +61,7 @@ A fork copies the log and the live state together with the registers. The timer 
 2. The monitor passes frame bytes through without adding them to the visible line. The outer kernel never prints them. It [collects a frame](../guest/src/pull.blood) only from the board it asked and only with the expected number.
 3. The [archive decoder](../guest/src/archive.blood) that validates a restored snapshot checks the length, names and checksum. The named file then becomes the input of the pipeline. Nothing is added to the outer directory unless the command redirects into it.
 
-The shell resumes with an error if the board stops first, sends a damaged frame or goes idle without answering. Each read transfers the whole inner directory, up to 4,257 bytes. The checksum detects damage. It does not authenticate the inner OS. Running `snapshot` at an inner prompt has no effect outside, because the outer kernel discards frames it did not request.
+The shell resumes with an error if the board stops first, sends a damaged frame or goes idle without answering. Each read transfers the whole inner directory, up to 4,257 bytes. The checksum detects damage. It does not authenticate the inner OS. The inner shell reports success if you run `snapshot` there. It has no effect outside, because the outer kernel discards frames it did not request.
 
 ## Boot and isolation
 

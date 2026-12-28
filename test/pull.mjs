@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { bootRecord } from '../web/boot.mjs'
-import { session } from './session.mjs'
+import { session, wasmBoard } from './session.mjs'
 
 const nested = { ending: /\nblood> halt\nPASS\n$/, timeout: 60000, slices: 5000 }
 
@@ -26,13 +26,22 @@ test('a missing file, a missing board and a finished board each explain themselv
   assert.match(text, /50\/64 pages free/)
 })
 
-test('a busy board answers and a board that powers off first ends the wait', () => {
-  const keys = 'nest\rwrite f busy\rrun\r\x1abg 3\rcat 3:f\rkill 3\rnest\rhalt\r\x1acat 4:f\rkill 4\rmem\rhalt\r'
+test('a board busy with its own work still answers', () => {
+  const keys = 'nest\rwrite f busy\rrun\r\x1abg 3\rcat 3:f\rkill 3\rmem\rhalt\r'
   session(bootRecord(), keys, { ...nested, check(text) {
     assert.match(text, /^blood> cat 3:f\nbusy\n/m)
-    assert.match(text, /^(?:The board stopped before it answered\.|No such board\. Try ps\.)$/m)
     assert.match(text, /50\/64 pages free/)
   } })
+})
+
+test('a board that powers off before it answers releases the shell', () => {
+  const board = wasmBoard()
+  board.send('nest\r', () => /\| blood> $/.test(board.text()))
+  // The inner shell has already read halt when the request arrives.
+  assert.equal(board.send('halt\r\x1acat 3:f\rps\rnest 3\rmem\rhalt\r'), 2)
+  assert.match(board.text(), /^blood> cat 3:f\nThe board stopped before it answered\.\n/m)
+  assert.match(board.text(), /^3    board   done /m)
+  assert.match(board.text(), /\| PASS\nBoard powered off\.\nblood> mem\n50\/64 pages free/)
 })
 
 test('a full file arrives intact and frame bytes typed at an inner prompt do nothing', () => {

@@ -41,7 +41,9 @@ priv fn read_key(mut keyboard: Keyboard, poll: u64) -> u64 needs { Syscall } {
     while true {
         let key = Syscall.call(kernel.abi.READ, poll, 0)
         if key == kernel.abi.EOF { return key }
-        if keyboard.live && key == 30 {
+        // Only the outer kernel may ask an inner shell for a frame, so a typed 30 goes nowhere.
+        if key == 30 && !keyboard.live { continue }
+        if key == 30 {
             let id = 0u64
             for _ in 0..4u64 { id = (id << 8) | Syscall.call(kernel.abi.READ, 0, 0) }
             if id != 0 { let _ = Syscall.call(kernel.abi.SNAPSHOT, id, 0) }

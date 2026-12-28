@@ -116,7 +116,10 @@ priv fn board_service(mut state: System, mut session: Session, slot: u64, op: u6
         if arg > 1 { return 0 }
         if pulling && session.pull.keys != 0 { return next_request(mut session.pull) }
         // The inner shell is idle, so it has already dealt with the request. No reply can follow.
-        if arg == 0 && pulling { end_pull(mut state, mut session, kernel.abi.BAD_FRAME) }
+        if arg == 0 && pulling {
+            state.tasks[slot].framed = false
+            end_pull(mut state, mut session, kernel.abi.BAD_FRAME)
+        }
         if arg == 0 { state.tasks[slot].wait = .Console }
         return kernel.abi.EOF
     }

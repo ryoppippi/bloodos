@@ -109,8 +109,6 @@ priv fn nest(mut keyboard: Keyboard, text: [u8]) needs { Syscall } {
             return
         }
         key = read_key(mut keyboard, event)
-        // Only the outer kernel may ask the inner shell for a frame.
-        if key == 30 { key = kernel.abi.EOF }
         if key == 26 {
             write("\nDetached. Resume with nest ")
             number(pid)

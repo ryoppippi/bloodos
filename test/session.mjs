@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import board from '../cli/qemu.json' with { type: 'json' }
+import { bootRecord } from '../web/boot.mjs'
 import { createMachine } from '../web/vm.mjs'
 
 const kernel = readFileSync('build/kernel.elf')
@@ -33,5 +34,20 @@ export function session(record, commands = '', { ending = /\nPASS\n$/, timeout =
     return serial
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export function wasmBoard() {
+  let text = ''
+  const cpu = createMachine(wasm, kernel, b => { text += String.fromCharCode(b) }, bootRecord())
+  return {
+    text: () => text,
+    // Status 1 means that nothing is left to schedule, including a background board.
+    send(keys, until = () => false) {
+      for (const byte of Buffer.from(keys)) assert.equal(cpu.rx(byte), 1)
+      let status = 0
+      for (let n = 0; n < 50000 && status === 0 && !until(); n++) status = cpu.step(10000)
+      return status
+    },
   }
 }

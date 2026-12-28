@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { bootRecord } from '../web/boot.mjs'
-import { createMachine } from '../web/vm.mjs'
-import { session } from './session.mjs'
+import { session, wasmBoard } from './session.mjs'
 
 const nested = { ending: /\nblood> halt\nPASS\n$/, timeout: 60000, slices: 5000 }
 const slicesOf = (text, pid) => Array.from(text.matchAll(new RegExp(`^${pid}    board   \\w+ +(\\d+)`, 'gm')), m => Number(m[1]))
@@ -62,22 +60,6 @@ test('nest shows how a background board ended, whether or not it has finished ye
     assert.match(text, /50\/64 pages free/)
   } })
 })
-
-function wasmBoard() {
-  let text = ''
-  const cpu = createMachine(readFileSync('build/machine.wasm'), readFileSync('build/kernel.elf'),
-    b => { text += String.fromCharCode(b) }, bootRecord())
-  return {
-    text: () => text,
-    // Status 1 means that nothing is left to schedule, including a background board.
-    send(keys, until = () => false) {
-      for (const byte of Buffer.from(keys)) assert.equal(cpu.rx(byte), 1)
-      let status = 0
-      for (let n = 0; n < 50000 && status === 0 && !until(); n++) status = cpu.step(10000)
-      return status
-    },
-  }
-}
 
 test('a finished board holds its output and memory until someone collects it', () => {
   const board = wasmBoard()
