@@ -56,6 +56,7 @@ pub fn monitor(mut ram: [u8], image: [u8]) -> u64 needs { Console } {
         }
         if status > 2 { return 1 }
         if b.devices.len == 0 {
+            if status == 1 { framed = false }
             let byte = Console.read(if status == 1 { 0u64 } else { 1u64 })
             if byte < 256 {
                 // The outer keyboard has paired CRLF. Preserve the original byte for any lookahead.
