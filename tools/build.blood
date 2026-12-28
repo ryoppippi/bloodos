@@ -57,7 +57,7 @@ priv fn wasm(name: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.Io
         "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release", "-o", "../build/$name.wasm"])?
 }
 
-priv fn examples() -> [str; 5] { ["mandelbrot", "hello", "upper", "http", "life"] }
+priv fn examples() -> [str; 6] { ["mandelbrot", "hello", "upper", "http", "life", "turing"] }
 
 priv fn samples() needs { std.sys.Fs, std.sys.Env, std.sys.Process }
     fails { std.sys.IoError, std.Malformed, Problem } {

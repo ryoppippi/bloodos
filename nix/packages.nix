@@ -62,6 +62,7 @@
         ../examples/http.blood
         ../examples/mandelbrot.blood
         ../examples/life.blood
+        ../examples/turing.blood
       ];
       exampleSources = source examples;
       buildExample = file: {

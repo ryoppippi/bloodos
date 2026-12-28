@@ -1,6 +1,6 @@
 # BloodOS
 
-Open `build/bloodos.html` directly and press **Twins**. The page contains an ARM64 CPU, the kernel and five applications. It runs offline.
+Open `build/bloodos.html` directly and press **Twins**. The page contains an ARM64 CPU, the kernel and six applications. It runs offline.
 
 ## One boot, two futures
 
@@ -47,6 +47,17 @@ mem
 Each `app` starts a new process. The glider moves one cell south-east in four generations. Its 464-byte board fits in a single RAM file and streams through 64-byte pipes. Save the files to resume on another board with the same app.
 
 Other seeds are `city`, `acorn`, `pulsar` and `empty`. To stamp a glider at column 03, row 05, run `echo *0305 >> city` then `app < city > city`. Use `+` or `-` to place or erase one cell. Coordinates start at zero. Up to eight edits fit on one line. They wrap at the edges and apply without advancing time.
+
+## A Turing machine
+
+In **Lab**, select `turing.blood` and boot it. Each row is one step. `@` is the head and `#` is a one.
+
+```text
+echo bb4 | app
+echo 1RB1LB_1LA1RH | app
+```
+
+`bb4` is the four-state busy beaver. It halts after 107 steps with 13 ones, the most that any four-state machine can leave. The second line is a table in the notation of the [busy beaver challenge](https://bbchallenge.org). Write your own with up to six states. The app gives up after 4,000 steps, because nobody can tell in general whether a machine will ever halt.
 
 ## Terminal
 
