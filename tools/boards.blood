@@ -83,7 +83,7 @@ priv fn build_probes() needs { std.sys.Process } fails { std.sys.IoError, Proble
     run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "test/pages.S", "-o", "build/pages.o"])?
     run(["ld.lld", "-z", "max-page-size=4096", "-T", "sdk/app.ld", "build/pages.o", "-o", "build/pages.elf"])?
     run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "test/runtime.S", "-o", "build/test-runtime.o"])?
-    run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "runtime.S", "-o", "build/lib-runtime.o"])?
+    run(["llvm-mc", "-triple=aarch64", "-filetype=obj", "metal/runtime.S", "-o", "build/lib-runtime.o"])?
     run(["ld.lld", "-T", "kernel.ld", "build/test-runtime.o", "build/lib-runtime.o", "-o", "build/runtime.elf"])?
 }
 

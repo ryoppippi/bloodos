@@ -83,8 +83,8 @@ These checks are useful at different levels. An effect signature does not constr
 
 ## What cost more in Blood
 
-- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../tools/build.blood) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
-- **Runtime assumptions.** The two Blood entry points use `@c_fn(..., signal_safe: true)`. Reachable bounds, shift, division and overflow traps still need explicit handling. [The small runtime](../runtime.S) supplies those traps, `memcpy` and `memset`. Linking will fail if a new live dependency requires an unavailable symbol.
+- **Target support.** This compiler rejected `aarch64-none-elf` directly. [The build](../tools/metal.blood) asks for Linux ARM64 LLVM IR, compiles application and entry modules for a freestanding integer-only target, and discards hosted sections. The Rust checkpoint emits an object directly for `aarch64-unknown-none-softfloat` with `#![no_std]`. Both still need the board-specific assembly.
+- **Runtime assumptions.** The two Blood entry points use `@c_fn(..., signal_safe: true)`. Reachable bounds, shift, division and overflow traps still need explicit handling. [The small runtime](../metal/runtime.S) supplies those traps, `memcpy` and `memset`. Linking will fail if a new live dependency requires an unavailable symbol.
 - **An actual portability failure.** A command parser refactor passed both Blood test engines but left an out-of-line `std.bytes.eq` reference in the guest. The byte-specialised fallback uses SIMD, which the guest context does not save. The shared `same` helper now uses `std.slice.eq<u8>`. Link and execution tests on both machines caught what host-only tests missed.
 
 A native Blood freestanding target with an explicit runtime contract would remove the most fragile part of this project. Until then, keeping the compiler pinned and testing the resulting ELF matters more than the small size difference.

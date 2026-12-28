@@ -107,7 +107,7 @@ The mask is explicit so an empty list denies all four services while older boot 
 
 ## Exceptions and scheduling
 
-[boot.S](../boot.S) saves and restores x0–x30, PC, PSTATE, SP_EL0 and TPIDR_EL0. Each task starts with a zero thread pointer. No floating-point or SIMD state is switched. A user SVC transfers control to EL1 with the operation in x0 and two integer arguments in x1 and x2. The result is returned in x0. [The shared ABI](../guest/src/abi.blood) passes scalar values only. There are no user pointers for the kernel to follow.
+[The context switch](../metal/task.S) saves and restores x0–x30, PC, PSTATE, SP_EL0 and TPIDR_EL0. Each task starts with a zero thread pointer. No floating-point or SIMD state is switched. A user SVC transfers control to EL1 with the operation in x0 and two integer arguments in x1 and x2. The result is returned in x0. [The shared ABI](../guest/src/abi.blood) passes scalar values only. There are no user pointers for the kernel to follow.
 
 The scheduler uses 10 ms guest quanta. The deadline persists across system calls so repeated calls cannot extend a timeslice. A ready task runs until it blocks, yields, exits, faults or exhausts the quantum. A byte makes the console runnable without changing the next slot in the rotation. When every task is blocked on a message or console input, the kernel enables the UART interrupt, checks for a pending byte and waits at EL1 with IRQs masked. The pending interrupt can wake WFI. The kernel disables the UART interrupt before it resumes an EL0 task.
 

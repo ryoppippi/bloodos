@@ -51,10 +51,10 @@ priv fn build_app(source: str, output: str) needs { std.sys.Fs, std.sys.Process,
         environment: .Some(["PATH=$path", "HOME=$project", "TMPDIR=$project", "BLOOD_DB=$project/db",
             "BLOOD_OFFLINE=1", "BLOOD_JOBS=2", "BLOOD_THREADS=2"])
     }
-    compile(target, .{ build: "$app/build", name: "app", entry: "kernel.app.start" })?
+    compile(target, .{ build: "$app/build", name: "app", entry: .Some("kernel.app.start") })?
     let header = abi_header(std.sys.Fs.read_text("guest/src/abi.blood")?)?
     std.sys.write_text("$app/build/abi.h", header)?
-    tool(target, ["clang", "--target=aarch64-none-elf", "-c", "$root/runtime.S", "-o", "build/runtime.o"])?
+    assemble(target, "$root/metal/runtime.S", "build/runtime.o")?
     tool(target, ["clang", "--target=aarch64-none-elf", "-include", "build/abi.h", "-c", "$root/sdk/start.S", "-o", "build/start.o"])?
     tool(target, ["ld.lld", "-static", "-s", "--gc-sections", "-z", "max-page-size=4096", "-T", "$root/sdk/app.ld",
         "build/start.o", "build/app.o", "build/runtime.o", "-o", "build/app.elf"])?
