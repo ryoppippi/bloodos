@@ -69,11 +69,13 @@ priv fn translate_read(mut b: Board, ram: [u8], va: u64) -> u64 fails { Fault } 
     let idx = tlb_index(va, 63)
     let tag = page | (b.cpu.pstate & 4) | b.tlb.gen
     if b.tlb.read_tag[idx] == tag {
-        return b.tlb.read_pa[idx] | (va & 4095)
+        return (BASE + b.tlb.read_off[idx]) | (va & 4095)
     }
     let resolved = translate(b.cpu, ram, va, .Read)?
-    b.tlb.read_tag[idx] = tag
-    b.tlb.read_pa[idx] = resolved & ~4095u64
+    if ram_offset(ram, resolved & ~4095u64, 4096) is .Some(off) {
+        b.tlb.read_tag[idx] = tag
+        b.tlb.read_off[idx] = off
+    }
     resolved
 }
 
@@ -83,11 +85,13 @@ priv fn translate_write(mut b: Board, ram: [u8], va: u64) -> u64 fails { Fault }
     let idx = tlb_index(va, 31)
     let tag = page | (b.cpu.pstate & 4) | b.tlb.gen
     if b.tlb.write_tag[idx] == tag {
-        return b.tlb.write_pa[idx] | (va & 4095)
+        return (BASE + b.tlb.write_off[idx]) | (va & 4095)
     }
     let resolved = translate(b.cpu, ram, va, .Write)?
-    b.tlb.write_tag[idx] = tag
-    b.tlb.write_pa[idx] = resolved & ~4095u64
+    if ram_offset(ram, resolved & ~4095u64, 4096) is .Some(off) {
+        b.tlb.write_tag[idx] = tag
+        b.tlb.write_off[idx] = off
+    }
     resolved
 }
 
@@ -146,7 +150,30 @@ priv fn fetch(c: Cpu, ram: [u8], va: u64) -> u32 fails { Fault } {
     std.bytes.load_u32_le(ram, start)
 }
 
-priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>) -> u64 fails { Fault } {
+priv fn read_ram_fast(ram: [u8], start: u64, size: u32) -> u64 fails { Fault } {
+    match size {
+        8 => std.bytes.load_u64_le(ram, start)
+        4 => std.bytes.load_u32_le(ram, start).to_u64()
+        1 => ram[start].to_u64()
+        2 => ram[start].to_u64() | (ram[start + 1].to_u64() << 8)
+        _ => fail .Unsupported
+    }
+}
+
+priv fn write_ram_fast(mut ram: [u8], start: u64, size: u32, value: u64) fails { Fault } {
+    match size {
+        8 => std.bytes.store_u64_le_slice(mut ram, start, value)
+        4 => std.bytes.store_u32_le_slice(mut ram, start, (value & 0xffffffff).to_u32())
+        1 => ram[start] = (value & 255).to_u8()
+        2 => {
+            ram[start] = (value & 255).to_u8()
+            ram[start + 1] = ((value >> 8) & 255).to_u8()
+        }
+        _ => fail .Unsupported
+    }
+}
+
+priv fn data_slow(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>) -> u64 fails { Fault } {
     let writing = write is .Some(_)
     let access = if writing { Access.Write } else { Access.Read }
     if size == 0 || size > 8 { fail .Unsupported }
@@ -176,13 +203,24 @@ priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>
         end = off
     }
     if write is .Some(value) {
-        if first == 8 {
-            std.bytes.store_u64_le_slice(mut ram, start, value)
-            return value
-        }
-        if first == 4 && remaining == 0 {
-            std.bytes.store_u32_le_slice(mut ram, start, (value & 0xffffffff).to_u32())
-            return value
+        if remaining == 0 {
+            if first == 8 {
+                std.bytes.store_u64_le_slice(mut ram, start, value)
+                return value
+            }
+            if first == 4 {
+                std.bytes.store_u32_le_slice(mut ram, start, (value & 0xffffffff).to_u32())
+                return value
+            }
+            if first == 1 {
+                ram[start] = (value & 255).to_u8()
+                return value
+            }
+            if first == 2 {
+                ram[start] = (value & 255).to_u8()
+                ram[start + 1] = ((value >> 8) & 255).to_u8()
+                return value
+            }
         }
         for j in 0u64..size.to_u64() {
             let index = if j < first { start + j } else { end + (j - first) }
@@ -193,6 +231,46 @@ priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>
     let low = read_le(ram, start, first)
     if remaining == 0 { return low }
     low | (read_le(ram, end, remaining) << (first * 8).to_u32())
+}
+
+priv fn read_mem(mut b: Board, mut ram: [u8], va: u64, size: u32) -> u64 fails { Fault } {
+    let offset = va & 4095
+    if (b.cpu.sctlr & 3) == 1 && offset + size.to_u64() <= 4096 {
+        let idx = tlb_index(va, 63)
+        let tag = (va & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+        if b.tlb.read_tag[idx] == tag {
+            let off = b.tlb.read_off[idx]
+            if ram.len() >= 4096 && off <= ram.len() - 4096 {
+                return read_ram_fast(ram, off | offset, size)?
+            }
+        }
+    }
+    data_slow(mut b, mut ram, va, size, .None)?
+}
+
+priv fn write_mem(mut b: Board, mut ram: [u8], va: u64, size: u32, value: u64) fails { Fault } {
+    let offset = va & 4095
+    if (b.cpu.sctlr & 3) == 1 && offset + size.to_u64() <= 4096 {
+        let idx = tlb_index(va, 31)
+        let tag = (va & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+        if b.tlb.write_tag[idx] == tag {
+            let off = b.tlb.write_off[idx]
+            if ram.len() >= 4096 && off <= ram.len() - 4096 {
+                write_ram_fast(mut ram, off | offset, size, value)?
+                return
+            }
+        }
+    }
+    let _ = data_slow(mut b, mut ram, va, size, .Some(value))?
+}
+
+priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>) -> u64 fails { Fault } {
+    if write is .Some(value) {
+        write_mem(mut b, mut ram, va, size, value)?
+        value
+    } else {
+        read_mem(mut b, mut ram, va, size)?
+    }
 }
 
 priv fn transfer(mut b: Board, mut ram: [u8], i: u32) fails { Fault } {
@@ -209,17 +287,61 @@ priv fn transfer(mut b: Board, mut ram: [u8], i: u32) fails { Fault } {
         let delta = sign(((i >> 15) & 127).to_u64(), 7).wrapping_mul(width.to_u64())
         let dest = origin.wrapping_add(delta)
         let address = if mode == 1 { origin } else { dest }
-        let second = address.wrapping_add(width.to_u64())
+        let offset = address & 4095
         if load {
-            let lo = data(mut b, mut ram, address, width, .None)?
-            let hi = data(mut b, mut ram, second, width, .None)?
+            let lo = 0u64
+            let hi = 0u64
+            let fast = false
+            if (b.cpu.sctlr & 3) == 1 && offset + (width * 2).to_u64() <= 4096 {
+                let idx = tlb_index(address, 63)
+                let tag = (address & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+                if b.tlb.read_tag[idx] == tag {
+                    let off = b.tlb.read_off[idx]
+                    if ram.len() >= 4096 && off <= ram.len() - 4096 {
+                        let start = off | offset
+                        if width == 8 {
+                            lo = std.bytes.load_u64_le(ram, start)
+                            hi = std.bytes.load_u64_le(ram, start + 8)
+                        } else {
+                            lo = std.bytes.load_u32_le(ram, start).to_u64()
+                            hi = std.bytes.load_u32_le(ram, start + 4).to_u64()
+                        }
+                        fast = true
+                    }
+                }
+            }
+            if !fast {
+                lo = read_mem(mut b, mut ram, address, width)?
+                hi = read_mem(mut b, mut ram, address.wrapping_add(width.to_u64()), width)?
+            }
             set_reg(mut b.cpu, d, if size == 1 { sign(lo, 32) } else { lo })
             set_reg(mut b.cpu, t, if size == 1 { sign(hi, 32) } else { hi })
         } else {
             let lo = reg(b.cpu, d)
             let hi = reg(b.cpu, t)
-            let _ = data(mut b, mut ram, address, width, .Some(lo))?
-            let _ = data(mut b, mut ram, second, width, .Some(hi))?
+            let fast = false
+            if (b.cpu.sctlr & 3) == 1 && offset + (width * 2).to_u64() <= 4096 {
+                let idx = tlb_index(address, 31)
+                let tag = (address & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+                if b.tlb.write_tag[idx] == tag {
+                    let off = b.tlb.write_off[idx]
+                    if ram.len() >= 4096 && off <= ram.len() - 4096 {
+                        let start = off | offset
+                        if width == 8 {
+                            std.bytes.store_u64_le_slice(mut ram, start, lo)
+                            std.bytes.store_u64_le_slice(mut ram, start + 8, hi)
+                        } else {
+                            std.bytes.store_u32_le_slice(mut ram, start, (lo & 0xffffffff).to_u32())
+                            std.bytes.store_u32_le_slice(mut ram, start + 4, (hi & 0xffffffff).to_u32())
+                        }
+                        fast = true
+                    }
+                }
+            }
+            if !fast {
+                write_mem(mut b, mut ram, address, width, lo)?
+                write_mem(mut b, mut ram, address.wrapping_add(width.to_u64()), width, hi)?
+            }
         }
         if (mode & 1) != 0 { set_base(mut b.cpu, n, dest) }
         return
@@ -228,7 +350,7 @@ priv fn transfer(mut b: Board, mut ram: [u8], i: u32) fails { Fault } {
     if encoding == 0x1800_0000 {
         if size == 3 { return }
         let va = b.cpu.pc.wrapping_add(sign(((i >> 5) & 0x7ffff).to_u64(), 19) << 2)
-        let value = data(mut b, mut ram, va, if size == 1 { 8 } else { 4 }, .None)?
+        let value = read_mem(mut b, mut ram, va, if size == 1 { 8 } else { 4 })?
         set_reg(mut b.cpu, d, if size == 2 { sign(value, 32) } else { value })
         return
     }
@@ -255,11 +377,11 @@ priv fn transfer(mut b: Board, mut ram: [u8], i: u32) fails { Fault } {
     } else { fail .Unsupported }
     if op == 0 {
         let value = reg(b.cpu, d)
-        let _ = data(mut b, mut ram, address, width, .Some(value))?
+        write_mem(mut b, mut ram, address, width, value)?
     } else {
         if op == 2 && size == 3 && update is .None { return }
         if op == 3 && size >= 2 || op == 2 && size == 3 { fail .Unsupported }
-        let value = data(mut b, mut ram, address, width, .None)?
+        let value = read_mem(mut b, mut ram, address, width)?
         if op >= 2 { value = sign(value, 8u32 << size) }
         if op == 3 { value = value & mask(32) }
         set_reg(mut b.cpu, d, value)

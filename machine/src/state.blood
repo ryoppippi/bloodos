@@ -64,13 +64,15 @@ pub struct Devices {
 pub struct Tlb {
     // Tags pack (va & ~4095) | (pstate & 4) | gen, where gen cycles 8..=4088.
     // Bits 63..39 are always zero in valid tags, so out-of-range VAs never hit.
+    // Offsets store verified full-page RAM offsets (pa_page - BASE), so device
+    // addresses below BASE never enter the TLB and always go through mmio.
     gen: u64 = 8
     fetch_tag: [u64; 32] = [0; 32]
     fetch_off: [u64; 32] = [0; 32]
     read_tag: [u64; 64] = [0; 64]
-    read_pa: [u64; 64] = [0; 64]
+    read_off: [u64; 64] = [0; 64]
     write_tag: [u64; 32] = [0; 32]
-    write_pa: [u64; 32] = [0; 32]
+    write_off: [u64; 32] = [0; 32]
 }
 
 @repr(C)
