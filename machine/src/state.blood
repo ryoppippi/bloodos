@@ -43,6 +43,7 @@ pub struct Devices {
     clock: u64 = 0
     compare: u64 = 0
     ctl: u64 = 0
+    irq_at: u64 = std.u64.MAX
     ticks: u32 = 0
     uart_mask: u32 = 0
     active: u32 = 0
@@ -65,7 +66,7 @@ pub struct Tlb {
     // Bits 63..39 are always zero in valid tags, so out-of-range VAs never hit.
     gen: u64 = 8
     fetch_tag: [u64; 32] = [0; 32]
-    fetch_pa: [u64; 32] = [0; 32]
+    fetch_off: [u64; 32] = [0; 32]
     read_tag: [u64; 64] = [0; 64]
     read_pa: [u64; 64] = [0; 64]
     write_tag: [u64; 32] = [0; 32]

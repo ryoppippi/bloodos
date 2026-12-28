@@ -91,27 +91,50 @@ priv fn translate_write(mut b: Board, ram: [u8], va: u64) -> u64 fails { Fault }
     resolved
 }
 
-priv fn fetch_cached(mut b: Board, ram: [u8], va: u64) -> u32 fails { Fault } {
-    if (va & 3) != 0 { fail .PcAlignment }
-    let pa = if (b.cpu.sctlr & 1) == 0 {
-        va
-    } else {
-        let page = va & ~4095u64
-        let idx = tlb_index(va, 31)
-        let tag = page | (b.cpu.pstate & 4) | b.tlb.gen
-        if b.tlb.fetch_tag[idx] == tag {
-            b.tlb.fetch_pa[idx] | (va & 4095)
-        } else {
-            let resolved = translate(b.cpu, ram, va, .Fetch)?
-            b.tlb.fetch_tag[idx] = tag
-            b.tlb.fetch_pa[idx] = resolved & ~4095u64
-            resolved
+priv fn fetch_slow(mut b: Board, ram: [u8], va: u64, tag: u64, mut last_tag: u64, mut last_off: u64) -> u32 fails { Fault } {
+    if (b.cpu.sctlr & 1) == 0 {
+        if ram_offset(ram, va & ~4095u64, 4096) is .Some(off) {
+            last_tag = tag
+            last_off = off
+            return std.bytes.load_u32_le(ram, off | (va & 4095))
+        }
+        last_tag = 0
+        let .Some(start) = ram_offset(ram, va, 4) else {
+            fail .Abort { access: .Fetch, va, status: 0x10 }
+        }
+        return std.bytes.load_u32_le(ram, start)
+    }
+    let idx = tlb_index(va, 31)
+    if b.tlb.fetch_tag[idx] == tag {
+        let off = b.tlb.fetch_off[idx]
+        if ram.len() >= 4096 && off <= ram.len() - 4096 {
+            last_tag = tag
+            last_off = off
+            return std.bytes.load_u32_le(ram, off | (va & 4095))
         }
     }
-    let .Some(start) = ram_offset(ram, pa, 4) else {
+    let resolved = translate(b.cpu, ram, va, .Fetch)?
+    let page_pa = resolved & ~4095u64
+    if ram_offset(ram, page_pa, 4096) is .Some(off) {
+        b.tlb.fetch_tag[idx] = tag
+        b.tlb.fetch_off[idx] = off
+        last_tag = tag
+        last_off = off
+        return std.bytes.load_u32_le(ram, off | (va & 4095))
+    }
+    last_tag = 0
+    let .Some(start) = ram_offset(ram, resolved, 4) else {
         fail .Abort { access: .Fetch, va, status: 0x10 }
     }
     std.bytes.load_u32_le(ram, start)
+}
+
+priv fn fetch_cached(mut b: Board, ram: [u8], va: u64) -> u32 fails { Fault } {
+    if (va & 3) != 0 { fail .PcAlignment }
+    let tag = (va & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+    let last_tag = 0u64
+    let last_off = 0u64
+    fetch_slow(mut b, ram, va, tag, mut last_tag, mut last_off)?
 }
 
 priv fn fetch(c: Cpu, ram: [u8], va: u64) -> u32 fails { Fault } {

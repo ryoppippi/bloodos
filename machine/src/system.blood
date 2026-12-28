@@ -35,6 +35,10 @@ priv fn pending(d: Devices) -> u32 {
     if armed(d) && expired(d) { 30 } else if serial_pending(d) { 33 } else { 1023 }
 }
 
+priv fn sync_irq(mut d: Devices) {
+    d.irq_at = if serial_pending(d) { 0 } else if armed(d) { d.compare } else { std.u64.MAX }
+}
+
 priv fn can_wake(d: Devices) -> bool { serial_pending(d) || armed(d) }
 
 priv fn wake(mut d: Devices) -> bool {
@@ -72,10 +76,15 @@ priv fn mmio(mut d: Devices, pa: u64, size: u32, write: Option<u64>) -> Option<u
             }
             _ => return .None
         }
+        sync_irq(mut d)
         return .Some(0)
     }
     let value: u32 = match pa {
-        0x09000000 => pop(mut d).to_u32()
+        0x09000000 => {
+            let byte = pop(mut d).to_u32()
+            sync_irq(mut d)
+            byte
+        }
         0x09000018 => if d.len == 0 { 0x90 } else if d.len == CAPACITY { 0xc0 } else { 0x80 }
         0x09000038 => d.uart_mask
         0x08000820 => if d.uart_target { 256 } else { 0 }
@@ -87,7 +96,10 @@ priv fn mmio(mut d: Devices, pa: u64, size: u32, write: Option<u64>) -> Option<u
         0x08010004 => d.pmr.to_u32()
         0x0801000c => {
             let id = pending(d)
-            if id != 1023 { d.active = id }
+            if id != 1023 {
+                d.active = id
+                sync_irq(mut d)
+            }
             id
         }
         _ => return .None
@@ -235,11 +247,11 @@ priv fn system_register(mut b: Board, op: u32, d: u32, v: u64) fails { Fault } {
         0xd53b4220 => set_reg(mut b.cpu, d, b.cpu.pstate & DAIF)
         0xd51b4220 => b.cpu.pstate = (b.cpu.pstate & ~DAIF) | (v & DAIF)
         0xd53be200 => set_reg(mut b.cpu, d, b.devices.compare.wrapping_sub(b.devices.clock) & 0xffffffff)
-        0xd51be200 => b.devices.compare = b.devices.clock.wrapping_add(sign(v, 32))
+        0xd51be200 => { b.devices.compare = b.devices.clock.wrapping_add(sign(v, 32)); sync_irq(mut b.devices) }
         0xd53be220 => set_reg(mut b.cpu, d, b.devices.ctl | (if expired(b.devices) { 4u64 } else { 0u64 }))
-        0xd51be220 => b.devices.ctl = v & 3
+        0xd51be220 => { b.devices.ctl = v & 3; sync_irq(mut b.devices) }
         0xd53be240 => set_reg(mut b.cpu, d, b.devices.compare)
-        0xd51be240 => b.devices.compare = v
+        0xd51be240 => { b.devices.compare = v; sync_irq(mut b.devices) }
         _ => fail Fault.Unsupported
     }
 }

@@ -57,11 +57,17 @@ priv fn branch(mut b: Board, i: u32, next: u64) -> u64 fails { Fault } {
     system(mut b, i, next)?
 }
 
-priv fn cycle(mut b: Board, mut ram: [u8]) -> u64 fails { Fault } {
+priv fn cycle(mut b: Board, mut ram: [u8], mut fetch_tag: u64, mut fetch_off: u64, mut last_i: u32) -> u64 fails { Fault } {
     let pc = b.cpu.pc
-    b.cpu.instruction = 0
-    let i = fetch_cached(mut b, ram, pc)?
-    b.cpu.instruction = i
+    last_i = 0
+    if (pc & 3) != 0 { fail .PcAlignment }
+    let tag = (pc & ~4095u64) | (b.cpu.pstate & 4) | b.tlb.gen
+    let i = if fetch_tag == tag {
+        std.bytes.load_u32_le(ram, fetch_off | (pc & 4095))
+    } else {
+        fetch_slow(mut b, ram, pc, tag, mut fetch_tag, mut fetch_off)?
+    }
+    last_i = i
     let next = pc.wrapping_add(4)
     match (i >> 25) & 15 {
         4 | 6 | 12 | 14 => transfer(mut b, mut ram, i)?
@@ -72,8 +78,8 @@ priv fn cycle(mut b: Board, mut ram: [u8]) -> u64 fails { Fault } {
     next
 }
 
-priv fn attempt(mut b: Board, mut ram: [u8]) {
-    let next = cycle(mut b, mut ram) catch {
+priv fn attempt(mut b: Board, mut ram: [u8], mut fetch_tag: u64, mut fetch_off: u64, mut last_i: u32) {
+    let next = cycle(mut b, mut ram, mut fetch_tag, mut fetch_off, mut last_i) catch {
         Fault.Unsupported => {
             if user(b.cpu) {
                 b.cpu.esr = 1u64 << 25
@@ -99,12 +105,19 @@ priv fn attempt(mut b: Board, mut ram: [u8]) {
 }
 
 priv fn run_until_output(mut b: Board, mut ram: [u8], mut remaining: u32) -> u32 {
+    sync_irq(mut b.devices)
+    let fetch_tag = 0u64
+    let fetch_off = 0u64
+    let last_i = b.cpu.instruction
     while remaining != 0 && b.cpu.stopped == 0 {
         if b.cpu.waiting {
-            if !wake(mut b.devices) { return 1 }
+            if !wake(mut b.devices) {
+                b.cpu.instruction = last_i
+                return 1
+            }
             b.cpu.waiting = false
         }
-        if (b.cpu.pstate & IRQ_MASK) == 0 {
+        if (b.cpu.pstate & IRQ_MASK) == 0 && b.devices.clock >= b.devices.irq_at {
             let irq = pending(b.devices)
             if irq != 1023 {
                 let pc = b.cpu.pc
@@ -114,9 +127,10 @@ priv fn run_until_output(mut b: Board, mut ram: [u8], mut remaining: u32) -> u32
         }
         b.devices.clock = b.devices.clock.wrapping_add(1)
         remaining -= 1
-        attempt(mut b, mut ram)
+        attempt(mut b, mut ram, mut fetch_tag, mut fetch_off, mut last_i)
         if b.devices.output != 0 { break }
     }
+    b.cpu.instruction = last_i
     if b.cpu.waiting && !can_wake(b.devices) { return 1 }
     b.cpu.stopped
 }
