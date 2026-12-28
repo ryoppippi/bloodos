@@ -7,7 +7,19 @@ import { createMachine } from '../web/vm.mjs'
 
 const wasm = readFileSync('build/machine.wasm')
 
+function rule110(size) {
+  let row = Array(size).fill(0)
+  row[size - 1] = 1
+  let text = ''
+  for (let i = 0; i < size; i++) {
+    text += row.map(cell => cell ? '#' : ' ').join('') + '\n'
+    row = row.map((cell, x) => 110 >> ((row[x - 1] ?? 0) * 4 + cell * 2 + (row[x + 1] ?? 0)) & 1)
+  }
+  return text
+}
+
 for (const [name, expected, interrupts] of [['hello', 'Hello from Blood!\n', 0], ['timer', 'ABABAB\n', 6],
+  ['rule110', rule110(48), 0],
   ['constants', 'red  ff0000\nblue 0000ff\n', 0]]) {
   test(`the ${name} kernel prints the same bytes on QEMU and Wasm, then powers off`, () => {
     const path = `build/metal-${name}.elf`

@@ -98,6 +98,20 @@
         web =
           launch "web" "Open the offline console"
             ''--add-flags "open-page ${web}/bloodos.html ${opener}"'';
+        metal = launch "metal" "Build a Blood package as a kernel and boot it in QEMU" ''
+          --add-flags "metal-package ${
+            source [
+              ../metal/boot.S
+              ../metal/start.S
+              ../metal/arch.S
+              ../metal/task.S
+              ../metal/runtime.S
+              ../metal/kernel.ld
+              ../cli/qemu.json
+            ]
+          }" \
+          --prefix PATH : ${lib.makeBinPath (tools ++ [ pkgs.qemu ])}
+        '';
         verify = launch "verify" "Run the Blood models and compiler rejection tests" ''
           --add-flags "verify-package ${guest}/guest ${sdkSource}/sdk ${deps}" \
           --prefix PATH : ${lib.makeBinPath (tools ++ [ pkgs.stdenv.cc ])}

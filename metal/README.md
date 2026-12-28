@@ -4,20 +4,23 @@ Blood 0.0.24 has no bare-metal target. This directory is the way round it that B
 
 ## Boot one
 
-Run these from the repository root.
+```sh
+nix run .#metal -- metal/hello
+```
+
+In `nix develop`, `just metal metal/hello` does the same. Add `-o kernel.elf` to keep the file instead of booting it. New to this? Start with [Your first kernel](../docs/first-kernel.md).
 
 ```sh
-nix develop
-blood run -- metal metal/hello -o build/metal-hello.elf
+just metal metal/hello -o build/metal-hello.elf
 qemu-system-aarch64 -machine virt,gic-version=2 -cpu cortex-a53 \
     -nodefaults -display none -serial stdio -kernel build/metal-hello.elf
 ```
 
-[hello](hello/src/kernel.blood) prints a line and powers off. [timer](timer/src/kernel.blood) pre-empts two user tasks every 10 ms and prints `ABABAB`. The [machine test](../test/metal.mjs) checks that both print the same bytes on QEMU and on the [Wasm board](../machine/README.md).
+[hello](hello/src/kernel.blood) prints a line and powers off. [rule110](rule110/src/kernel.blood) draws a picture. [timer](timer/src/kernel.blood) pre-empts two user tasks every 10 ms and prints `ABABAB`. The [machine test](../test/metal.mjs) checks that they print the same bytes on QEMU and on the [Wasm board](../machine/README.md).
 
 ## Write your own
 
-`blood run -- metal <package-dir> -o <file.elf>` takes a Blood package with:
+`just metal <package-dir>` takes a Blood package with:
 
 - `entry:` in `package.blood`, naming the function to start in
 - `@c_fn("kernel_main", signal_safe: true)` on that function

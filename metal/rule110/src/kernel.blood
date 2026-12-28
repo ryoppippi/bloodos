@@ -1,0 +1,34 @@
+namespace kernel
+
+priv extern service Mmio {
+    fn read(address: u64) -> u32 = "mmio_read"
+    fn write(address: u64, value: u32) = "mmio_write"
+}
+
+priv const UART: u64 = 0x09000000
+
+priv fn put(byte: u8) needs { Mmio } {
+    while (Mmio.read(UART + 0x18) & 0x20) != 0 {}
+    Mmio.write(UART, byte.to_u32())
+}
+
+priv fn step(cells: [u8; 48]) -> [u8; 48] {
+    let next: [u8; 48] = [0; 48]
+    for i in 0..48u64 {
+        let left = if i == 0 { 0u8 } else { cells[i - 1] }
+        let right = if i == 47 { 0u8 } else { cells[i + 1] }
+        next[i] = (110u8 >> (left * 4 + cells[i] * 2 + right)) & 1
+    }
+    next
+}
+
+@c_fn("kernel_main", signal_safe: true)
+pub fn start() needs { Mmio } {
+    let cells: [u8; 48] = [0; 48]
+    cells[47] = 1
+    for _ in 0..48u64 {
+        for cell in cells { put(if cell == 1 { '#' } else { ' ' }) }
+        put('\n')
+        cells = step(cells)
+    }
+}

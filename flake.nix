@@ -22,5 +22,9 @@
         ./nix/checks.nix
         ./nix/dev-shell.nix
       ];
+      flake.templates.default = {
+        path = ./metal/hello;
+        description = "A kernel in Blood that boots without an operating system";
+      };
     };
 }

@@ -41,6 +41,7 @@ jobs:
       - run: nix flake check --no-write-lock-file --print-build-logs
       - run: nix build --no-write-lock-file
       - run: nix run . -- demo
+      - run: nix run .#metal -- metal/rule110
       - run: nix run .#test-browser
       - run: nix run .#${{ matrix.browser }}
       - run: cp -L result/SHA256SUMS "SHA256SUMS-${{ matrix.system }}"

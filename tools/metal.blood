@@ -107,10 +107,17 @@ priv fn link_elf(target: Project, script: str, objects: [str], output: str) need
 
 priv fn metal_image(package: str, output: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env }
     fails { std.sys.IoError, Problem } {
+    metal_kernel(".", package, output)?
+}
+
+// `layer` is the directory that holds metal/. Packages and outputs are relative to the caller.
+priv fn metal_kernel(layer: str, package: str, output: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+    fails { std.sys.IoError, Problem } {
     let temp = std.test.TempDir.with_prefix("bloodos-metal")?
     defer std.test.TempDir.close(move temp)?
     let work = temp.path()
-    let root = std.sys.Fs.resolve(".")?
+    let root = std.sys.Fs.resolve(layer)?
+    let here = std.sys.Fs.resolve(".")?
     let source = std.sys.Fs.resolve(package)?
     let target = Project { dir: source.clone() }
     let assembly: Vec<str> = ["$root/metal/boot.S", "$root/metal/runtime.S"]
@@ -125,9 +132,40 @@ priv fn metal_image(package: str, output: str) needs { std.sys.Fs, std.sys.Proce
         linked.push(object)
     }
     link_elf(target, "$root/metal/kernel.ld", linked, "$work/kernel.elf")?
-    let parent = try { std.path.parent(std.path.join(root, output))? } catch {
+    let parent = try { std.path.parent(std.path.join(here, output))? } catch {
         std.NotFound => fail Problem { message: "Expected a file path, not $output" }
     }
     std.sys.Fs.make_dir_all(parent)?
     std.sys.Fs.write_atomic(output, std.sys.Fs.read("$work/kernel.elf")?)?
+}
+
+priv fn metal(layer: str, args: [str]) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let package = "."
+    let output: Option<str> = .None
+    let i = 0u64
+    while i < args.len() {
+        if args[i] == "-o" && i + 1 < args.len() && output is .None {
+            output = .Some(args[i + 1].clone())
+            i += 2
+        } else if i == 0 && !std.text.starts_with(args[i], "-") {
+            package = args[i].clone()
+            i += 1
+        } else { fail Problem { message: "Usage: metal [PACKAGE-DIR] [-o FILE.elf]" } }
+    }
+    if output is .Some(file) {
+        metal_kernel(layer, package, file)?
+        return 0
+    }
+    let temp = std.test.TempDir.with_prefix("bloodos-boot")?
+    defer std.test.TempDir.close(move temp)?
+    let image = "${temp.path()}/kernel.elf"
+    metal_kernel(layer, package, image)?
+    let boot: Vec<str> = Vec.new()
+    for arg in qemu_command("$layer/cli/qemu.json")? {
+        // The BloodOS shell reads Ctrl+C itself. Here it has to stop a kernel that hangs.
+        boot.push(std.text.replace(arg, "signal=off", "signal=on"))
+    }
+    boot.push(image)
+    execute(command("", boot))?
 }

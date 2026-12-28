@@ -12,6 +12,20 @@ build:
 run:
     @shell
 
+# Build a Blood package as a kernel and boot it without an OS
+[positional-arguments]
+[script("sh")]
+metal dir="metal/hello" *flags:
+    exec blood run -- metal "$@"
+
+# Copy the smallest kernel into a new directory
+[script("sh")]
+new dir:
+    set -eu
+    test ! -e {{ quote(dir) }} || { echo {{ quote(dir) }} already exists >&2; exit 1; }
+    cp -R metal/hello {{ quote(dir) }}
+    echo Edit {{ quote(dir) }}/src/kernel.blood, then run: just metal {{ quote(dir) }}
+
 # Fork a running guest and explore both copies
 twins:
     @twins
