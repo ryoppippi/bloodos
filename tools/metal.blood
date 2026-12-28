@@ -20,12 +20,17 @@ priv fn decimal(text: [u8]) -> bool {
     true
 }
 
-priv fn app_shard(file: str) -> bool {
-    let parts = std.text.split(file, "-shard_")
+priv fn numbered(file: str, kind: str) -> bool {
+    let parts = std.text.split(file, "-$kind")
     if parts.len() != 2 || !decimal(parts[0]) { return false }
     let tail = std.text.split(parts[1], ".")
     tail.len() == 2 && tail[1] == "ll" && decimal(tail[0])
 }
+
+priv fn app_shard(file: str) -> bool { numbered(file, "shard_") }
+
+// Array and struct constants live in modules of their own.
+priv fn const_shard(file: str) -> bool { numbered(file, "const_shard_") }
 
 priv fn tool(target: Project, args: [str]) needs { std.sys.Process } fails { std.sys.IoError, Problem } {
     let cmd = command(target.dir, args)
@@ -61,8 +66,8 @@ priv fn objects(target: Project, artefact: Image, include_entry: bool) -> Vec<st
                 if !include_entry || !std.text.ends_with(file, "-entry.ll") { continue }
                 entries += 1
             } else {
-                if !app_shard(file) { continue }
-                shards += 1
+                if !app_shard(file) && !const_shard(file) { continue }
+                if app_shard(file) { shards += 1 }
             }
             let path = "$ir/$file"
             let object = "$path.o"
@@ -114,7 +119,8 @@ priv fn metal_image(package: str, output: str) needs { std.sys.Fs, std.sys.Proce
     }
     let linked = objects(target, .{ build: work.clone(), name: "kernel" }, true)?
     for i in 0..assembly.len() {
-        let object = "$work/$i.o"
+        let owner = if i < 2 { "metal" } else { "package" }
+        let object = "$work/$owner-${std.path.file_name(assembly[i]) ?? "source"}.o"
         assemble(target, assembly[i], object)?
         linked.push(object)
     }

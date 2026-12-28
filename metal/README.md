@@ -22,12 +22,12 @@ qemu-system-aarch64 -machine virt,gic-version=2 -cpu cortex-a53 \
 - `entry:` in `package.blood`, naming the function to start in
 - `@c_fn("kernel_main", signal_safe: true)` on that function
 - every C symbol the package names in `ffi.symbols`, including `kernel_main`
-- optionally, `.S` files at its top level for code that Blood cannot express
+- optionally, `.S` files at its top level for code that Blood cannot express. Each one is assembled on its own, so keep fragments that you `#include` in a subdirectory
 
 ## How it works
 
 1. Blood emits LLVM IR for `linux-arm64`.
-2. clang compiles the application shards and the entry module for `aarch64-none-elf`. The runtime, standard library, glue and constant modules are left out.
+2. clang compiles the application, constant and entry modules for `aarch64-none-elf`. The runtime, standard library and glue modules are left out.
 3. ld.lld links those objects with the assembly below, using [kernel.ld](kernel.ld).
 4. At reset the kernel masks interrupts, sets the stack, installs the vector table, denies EL0 the counter and calls `kernel_main`. Returning from it powers the board off through PSCI.
 
@@ -65,6 +65,7 @@ Removing `-O2`, `-ffreestanding`, `-ffunction-sections`, `-fdata-sections` or `-
 Which IR modules are compiled matters too:
 
 - Without the entry module, BloodOS fails to link with `undefined hidden symbol: .fn_…`, referenced from its trap site tables.
+- Without the constant modules, a kernel with an array or struct constant fails to link with `undefined hidden symbol: qconst_val_…`.
 - With every module, clang fails on `std.bytes.find_non_ascii`: `Do not know how to split the result of this operator!`
 
 ## Symbols
