@@ -1,7 +1,7 @@
-<picture>
+<a href="https://bloodos.ryoppippi.com/#twins"><picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.webp">
   <img src="docs/images/hero.webp" width="100%" alt="Can you write an operating system in Blood? Yes. A kernel written in Blood prints a greeting with no operating system underneath. Then a running machine is forked in the middle of a command: one copy writes RED, the other writes BLUE, and seven of nine memory blocks stay shared.">
-</picture>
+</picture></a>
 
 # BloodOS
 
@@ -9,13 +9,15 @@
 
 Blood has no official bare-metal target. We found a way round that with the stock compiler and wrote a kernel. Then we wrote the ARM64 CPU it runs on, also in Blood. Then we ran that CPU inside the kernel, booted the kernel again, and forked the second one before it finished typing.
 
+**[Boot it in your browser](https://bloodos.ryoppippi.com/#twins)**, or run it on QEMU with Nix.
+
 ```sh
 nix run github:x-ryoppippi/bloodos -- twins
 ```
 
-That needs an Apple silicon Mac, or ARM64 or x86-64 Linux, with [Nix flakes](https://nixos.org/download/) enabled. The first run downloads the tools and compiles the system.
+The command needs an Apple silicon Mac, or ARM64 or x86-64 Linux, with [Nix flakes](https://nixos.org/download/) enabled. The first run downloads the tools and compiles the system.
 
-No Nix? Download [bloodos.html](https://github.com/x-ryoppippi/bloodos/releases/latest/download/bloodos.html), open it and press **Twins**. It is one file and works offline.
+The browser version is one HTML file. The CPU, the kernel and the console all run on your machine, with no server involved.
 
 **[Boot your own Blood](docs/first-kernel.md)** · **[Use BloodOS](docs/guide.md)** · **[How it works](docs/design.md)** · **[What is proved](docs/verification.md)**
 
@@ -136,6 +138,10 @@ BloodOS is one of several, and it is not related to other projects with a simila
 - [Bernel](https://github.com/maria-rcks/bernel) is a kernel that runs Linux programs.
 - [Heme](https://github.com/Tarekkharsa/heme) uses one Blood kernel on bare metal, in the browser and in a terminal.
 - [blood-arm64](https://github.com/nozamdavid/blood-arm64) is an ARM64 interpreter that boots Linux in the browser.
+
+## Contributing
+
+Issues and pull requests from outside are not accepted. [Fork it](CONTRIBUTING.md) instead.
 
 ## Licence
 
