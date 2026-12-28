@@ -5,6 +5,7 @@ priv const IRQ_MASK: u64 = 0x80
 priv fn reset(mut b: Board, entry: u32) {
     b.cpu = Cpu { pc: entry.to_u64(), pstate: DAIF | 5 }
     b.devices = Devices {}
+    invalidate_tlb(mut b.tlb)
 }
 
 priv fn abort(mut c: Cpu, access: Access, va: u64, status: u64) {
@@ -59,7 +60,7 @@ priv fn branch(mut b: Board, i: u32, next: u64) -> u64 fails { Fault } {
 priv fn cycle(mut b: Board, mut ram: [u8]) -> u64 fails { Fault } {
     let pc = b.cpu.pc
     b.cpu.instruction = 0
-    let i = fetch(b.cpu, ram, pc)?
+    let i = fetch_cached(mut b, ram, pc)?
     b.cpu.instruction = i
     let next = pc.wrapping_add(4)
     match (i >> 25) & 15 {

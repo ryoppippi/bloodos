@@ -60,9 +60,35 @@ pub struct Devices {
 }
 
 @repr(C)
+pub struct Tlb {
+    // Tags pack (va & ~4095) | (pstate & 4) | gen, where gen cycles 8..=4088.
+    // Bits 63..39 are always zero in valid tags, so out-of-range VAs never hit.
+    gen: u64 = 8
+    fetch_tag: [u64; 32] = [0; 32]
+    fetch_pa: [u64; 32] = [0; 32]
+    read_tag: [u64; 64] = [0; 64]
+    read_pa: [u64; 64] = [0; 64]
+    write_tag: [u64; 32] = [0; 32]
+    write_pa: [u64; 32] = [0; 32]
+}
+
+@repr(C)
 pub struct Board {
     cpu: Cpu = Cpu {}
     devices: Devices = Devices {}
+    tlb: Tlb = Tlb {}
+}
+
+priv fn invalidate_tlb(mut t: Tlb) {
+    let next = t.gen + 8
+    if next >= 4096 {
+        t.fetch_tag = [0; 32]
+        t.read_tag = [0; 64]
+        t.write_tag = [0; 32]
+        t.gen = 8
+    } else {
+        t.gen = next
+    }
 }
 
 priv fn user(c: Cpu) -> bool { (c.pstate & 4) == 0 }

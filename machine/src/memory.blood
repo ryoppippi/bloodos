@@ -59,6 +59,61 @@ priv fn translate(c: Cpu, ram: [u8], va: u64, access: Access) -> u64 fails { Fau
     fail .UnsupportedTranslation
 }
 
+priv fn tlb_index(va: u64, mask_bits: u64) -> u64 {
+    ((va >> 12) ^ (va >> 20)) & mask_bits
+}
+
+priv fn translate_read(mut b: Board, ram: [u8], va: u64) -> u64 fails { Fault } {
+    if (b.cpu.sctlr & 1) == 0 { return va }
+    let page = va & ~4095u64
+    let idx = tlb_index(va, 63)
+    let tag = page | (b.cpu.pstate & 4) | b.tlb.gen
+    if b.tlb.read_tag[idx] == tag {
+        return b.tlb.read_pa[idx] | (va & 4095)
+    }
+    let resolved = translate(b.cpu, ram, va, .Read)?
+    b.tlb.read_tag[idx] = tag
+    b.tlb.read_pa[idx] = resolved & ~4095u64
+    resolved
+}
+
+priv fn translate_write(mut b: Board, ram: [u8], va: u64) -> u64 fails { Fault } {
+    if (b.cpu.sctlr & 1) == 0 { return va }
+    let page = va & ~4095u64
+    let idx = tlb_index(va, 31)
+    let tag = page | (b.cpu.pstate & 4) | b.tlb.gen
+    if b.tlb.write_tag[idx] == tag {
+        return b.tlb.write_pa[idx] | (va & 4095)
+    }
+    let resolved = translate(b.cpu, ram, va, .Write)?
+    b.tlb.write_tag[idx] = tag
+    b.tlb.write_pa[idx] = resolved & ~4095u64
+    resolved
+}
+
+priv fn fetch_cached(mut b: Board, ram: [u8], va: u64) -> u32 fails { Fault } {
+    if (va & 3) != 0 { fail .PcAlignment }
+    let pa = if (b.cpu.sctlr & 1) == 0 {
+        va
+    } else {
+        let page = va & ~4095u64
+        let idx = tlb_index(va, 31)
+        let tag = page | (b.cpu.pstate & 4) | b.tlb.gen
+        if b.tlb.fetch_tag[idx] == tag {
+            b.tlb.fetch_pa[idx] | (va & 4095)
+        } else {
+            let resolved = translate(b.cpu, ram, va, .Fetch)?
+            b.tlb.fetch_tag[idx] = tag
+            b.tlb.fetch_pa[idx] = resolved & ~4095u64
+            resolved
+        }
+    }
+    let .Some(start) = ram_offset(ram, pa, 4) else {
+        fail .Abort { access: .Fetch, va, status: 0x10 }
+    }
+    std.bytes.load_u32_le(ram, start)
+}
+
 priv fn fetch(c: Cpu, ram: [u8], va: u64) -> u32 fails { Fault } {
     if (va & 3) != 0 { fail .PcAlignment }
     let pa = translate(c, ram, va, .Fetch)?
@@ -69,12 +124,13 @@ priv fn fetch(c: Cpu, ram: [u8], va: u64) -> u32 fails { Fault } {
 }
 
 priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>) -> u64 fails { Fault } {
-    let access = if write is .Some(_) { Access.Write } else { Access.Read }
+    let writing = write is .Some(_)
+    let access = if writing { Access.Write } else { Access.Read }
     if size == 0 || size > 8 { fail .Unsupported }
     if (b.cpu.sctlr & 2) != 0 && (va & (size.to_u64() - 1)) != 0 {
         fail .Abort { access, va, status: 0x21 }
     }
-    let pa = translate(b.cpu, ram, va, access)?
+    let pa = if writing { translate_write(mut b, ram, va)? } else { translate_read(mut b, ram, va)? }
     let first = std.num.min(size.to_u64(), 4096 - (va & 4095))
     if first == size.to_u64() && pa < BASE && !user(b.cpu) {
         let .Some(result) = mmio(mut b.devices, pa, size, write) else {
@@ -90,7 +146,7 @@ priv fn data(mut b: Board, mut ram: [u8], va: u64, size: u32, write: Option<u64>
     let end = 0u64
     if remaining != 0 {
         let second = va.wrapping_add(first)
-        let next = translate(b.cpu, ram, second, access)?
+        let next = if writing { translate_write(mut b, ram, second)? } else { translate_read(mut b, ram, second)? }
         let .Some(off) = ram_offset(ram, next, remaining) else {
             fail .Abort { access, va: second, status: 0x10 }
         }
