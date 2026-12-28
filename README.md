@@ -19,6 +19,29 @@ No Nix? Download [bloodos.html](https://github.com/x-ryoppippi/bloodos/releases/
 
 **[Boot your own Blood](docs/first-kernel.md)** · **[Use BloodOS](docs/guide.md)** · **[How it works](docs/design.md)** · **[What is proved](docs/verification.md)**
 
+## Nothing underneath
+
+![The first eight instructions at 0x40080000 set up a stack and call kernel_main. Blood code writes bytes to the UART at 0x09000000. The serial port shows the boot log and a prompt.](docs/images/bare.webp)
+
+The CPU starts at `0x40080000` in our own code. There is no operating system, libc or host runtime behind it. The one thing it asks of the machine's firmware is to switch the power off. A few lines of assembly set up a stack and jump into Blood, and Blood drives the hardware through memory addresses. Every line of the boot log is a piece of hardware answering.
+
+| Boot log | What just happened |
+| --- | --- |
+| `Hello from Blood!` | Blood wrote bytes to the serial port at `0x09000000` |
+| `Timer IRQ 30: ABABAB` | The timer interrupted two endless loops and the kernel switched between them |
+| `EL0 kernel read denied` | A user program read kernel memory and the MMU stopped it |
+| `blood>` | The shell is running as an unprivileged process |
+
+It is an ordinary ARM64 ELF file. Boot it with QEMU and nothing of ours.
+
+```sh
+nix build github:x-ryoppippi/bloodos#image
+qemu-system-aarch64 -machine virt,gic-version=2 -cpu cortex-a53 -m 32M \
+    -nographic -nic none -kernel result/kernel.elf
+```
+
+Type `halt` and the kernel switches the machine off. The machine is QEMU's `virt` board, or the CPU below. We have not tried a physical board.
+
 ## Blood all the way down
 
 ![Nested frames. Your browser runs an ARM64 CPU written in Blood, which runs BloodOS, which runs two more copies of the same CPU, each with its own BloodOS. One says RED, the other BLUE.](docs/images/stack.webp)
