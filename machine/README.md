@@ -26,7 +26,7 @@ At EL0, unsupported instructions enter the lower-level synchronous vector as und
 
 The virtual counter runs at 1 MHz and advances by one per instruction attempt. WFI can skip ahead to an enabled, unmasked timer deadline. Queued UART input can also wake WFI when the guest enables the receive interrupt. The PL011 subset supports data, flags and a receive interrupt on SPI 33. The GICv2 subset models this input and physical timer PPI 30. Idle time does not advance the clock.
 
-The MMU walks TTBR0_EL1 on every access with T0SZ 25 and a 4 KiB granule. It supports L1 and L2 blocks, L3 pages, access flags, hierarchical access and execute permissions. There is no translation cache. SIMD, floating point, other translation regimes and general-purpose OS support are outside this subset.
+The MMU walks TTBR0_EL1 with T0SZ 25 and a 4 KiB granule. It supports L1 and L2 blocks, L3 pages, access flags, hierarchical access and execute permissions. A small software TLB keeps translations of RAM pages, tagged by privilege. TLBI instructions and writes to SCTLR, TCR, TTBR0 or MAIR empty it. A guest that changes a page table without TLBI may keep using the old entry, as on hardware. SIMD, floating point, other translation regimes and general-purpose OS support are outside this subset.
 
 ## Differential checks
 

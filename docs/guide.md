@@ -8,7 +8,7 @@ BloodOS runs in a terminal or in a browser. It is the same kernel file in all th
 | Terminal | `nix run . -- shell --wasm` | The CPU written in Blood, in Node.js |
 | Browser | `nix run .#web` | The CPU written in Blood, in the page |
 
-The browser page is one file and works offline. It adds buttons, a processor panel, a file drop and touch controls. The terminal can save files on exit, compile apps and serve HTTP. The commands below work in both. Each section starts from a fresh boot.
+The browser page is one file and works offline. It adds buttons, a processor panel and touch controls. The terminal can save files on exit, compile apps and serve HTTP. The commands below work in both. Each section starts from a fresh boot.
 
 ![Two inner machines after a fork. One prints RED, the other BLUE.](images/twins.png)
 
@@ -49,7 +49,7 @@ Files inside a board belong to that board. The outer shell can still read them. 
 
 ```text
 cat 3:world
-cat 4:world | upper > note
+cat 4:world | lower > note
 wc -c < 3:world
 ```
 
