@@ -89,6 +89,9 @@ deploy:
     page=$(nix build .#release --no-link --print-out-paths)/bloodos.html
     mkdir -p build/site
     install -m 644 "$page" build/site/index.html
+    install -m 644 web/og.jpg web/film.mp4 build/site/
+    # Stop Cloudflare from adding its own scripts to the page.
+    printf '/*\n  Cache-Control: public, max-age=0, must-revalidate, no-transform\n' > build/site/_headers
     exec bunx cf deploy build/site
 
 # Format Nix sources and this recipe file

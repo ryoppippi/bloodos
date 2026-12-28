@@ -16,7 +16,7 @@ To choose your own ending, reboot and type `nest`. At the inner prompt type `ech
 
 ## Other experiments
 
-Press **Demo** on a fresh boot to draw the Mandelbrot set, connect two processes with a pipe and stop a process for attempting to read kernel memory. Then try these commands.
+Press **Demo** to reboot and watch a tour that types by itself. It draws the Mandelbrot set, connects two processes with a pipe, stops a process that reads kernel memory, then forks a second BloodOS by hand. It repeats until you press a key or touch the page. Then try these commands.
 
 ```text
 echo some words | upper > note
