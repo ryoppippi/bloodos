@@ -142,6 +142,10 @@ nix run . -- serve --port 8080 --allow Input,Output
 
 In a second terminal, try `curl http://127.0.0.1:8080/health` or `curl --data 'hello' http://127.0.0.1:8080/upper`. A loopback bridge forwards a bounded request to [an HTTP app written in Blood](examples/http.blood) inside a fresh Wasm machine. The guest has no network device or outbound socket API. Stop the bridge with Ctrl+C.
 
+## Boot your own kernel
+
+The layer under BloodOS is in [metal/](metal/README.md). In `nix develop`, `blood run -- metal <package-dir> -o kernel.elf` turns a Blood package into a kernel for QEMU `virt`. Start from the [hello kernel](metal/hello/src/kernel.blood).
+
 ## Why Blood?
 
 Hardware dependencies are visible in function signatures. The app dispatcher can read a clock without acquiring the ability to stop the timer. Page allocation and scheduling decisions need no hardware services, so the same code can run under Blood's model checker. [The Rust comparison](comparison/README.md) rebuilds the same initial pre-emption experiment in both languages and explains where Rust's bare-metal support helped.
