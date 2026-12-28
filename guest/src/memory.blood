@@ -3,6 +3,7 @@ namespace kernel
 priv extern service Mmu {
     fn copy(destination: u64, source: u64, length: u64) = "copy_block"
     fn zero(page: u64) = "zero_page"
+    fn clear(address: u64, length: u64) = "clear_block"
     fn entry(page: u64, index: u64, value: u64) = "table_entry"
     fn board_entry() -> u64 = "board_entry"
     fn writable_start() -> u64 = "writable_start"

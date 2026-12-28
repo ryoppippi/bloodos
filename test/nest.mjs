@@ -29,7 +29,8 @@ test('fork copies an unfinished command, both sides can write and either can out
     const writes = trace.matchAll(/with ESR 0x24\/0x9200004e\n\.\.\.with FAR (0x[\da-f]+)/g)
     faults = Array.from(writes, match => (Number(match[1]) - 0x42000000) >>> 21).sort()
   })
-  assert.deepEqual(faults, [0, 0, 2, 2])
+  // The first boot writes to four fresh blocks. After the fork each side writes to two shared ones.
+  assert.deepEqual(faults, [0, 0, 0, 1, 2, 2, 2, 8])
   assert.match(out, /No such board/)
   assert.equal(out.match(/Two boards\./g)?.length, 2)
   assert.equal(out.match(/\| Hello from Blood!/g)?.length, 1)

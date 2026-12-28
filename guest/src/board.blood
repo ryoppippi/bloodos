@@ -35,7 +35,13 @@ priv fn board_start(mut state: System, requested: u64) -> u64 needs { Mmu } {
     let pid = claim(mut state, kernel.abi.BOARD)
     let .Some(slot) = locate(state, pid) else { return 0 }
     map_user(state.tasks[slot].space)
-    map_board(state.tasks[slot].space, state.tasks[slot].board)
+    let map = BoardMap { frozen: BOARD_MASK }
+    let used = take_dirty(mut state, map)
+    for i in 0..BOARD_POOL {
+        if (used & (1u64 << i)) != 0 { Mmu.clear(board_block(i), LARGE_PAGE) }
+    }
+    state.tasks[slot].board = map
+    map_board(state.tasks[slot].space, map)
     state.tasks[slot].context.pc = entry
     state.tasks[slot].context.x[1] = BOARD_RAM
     state.tasks[slot].context.x[2] = BOARD_BLOCKS * LARGE_PAGE

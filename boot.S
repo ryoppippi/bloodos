@@ -8,7 +8,7 @@ board_entry:
     ret
 
 .global zero_page, table_entry, writable_start, enable_mmu, activate_root
-.global read_block, copy_block
+.global read_block, copy_block, clear_block
 read_block:
     mov x3, x1
     mov x1, x2
@@ -16,8 +16,10 @@ read_block:
 copy_block:
     b memcpy
 zero_page:
+    mov x1, #4096
+clear_block:
+    mov x2, x1
     mov x1, #0
-    mov x2, #4096
     b memset
 table_entry:
     str x2, [x0, x1, lsl #3]

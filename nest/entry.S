@@ -6,9 +6,6 @@ _monitor:
     mov x19, x1
     mov x20, x2
     mov x0, x19
-    mov x1, #0
-    bl memset
-    mov x0, x19
     mov x1, x20
     adr x2, image
     ldr x3, =image_end - image

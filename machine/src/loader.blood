@@ -8,6 +8,20 @@ pub fn load_kernel(mut ram: [u8], image: [u8], record: [u8]) -> u32 {
     load_elf(mut ram, image, record, 0x01000000)
 }
 
+priv fn copy_words(mut ram: [u8], to: u64, image: [u8], from: u64, bytes: u64) {
+    let words = bytes / 8
+    for i in 0u64..words {
+        std.bytes.store_u64_le_slice(mut ram, to + i * 8, std.bytes.load_u64_le(image, from + i * 8))
+    }
+    for i in words * 8..bytes { ram[to + i] = image[from + i] }
+}
+
+priv fn clear_words(mut ram: [u8], from: u64, bytes: u64) {
+    let words = bytes / 8
+    for i in 0u64..words { std.bytes.store_u64_le_slice(mut ram, from + i * 8, 0) }
+    for i in words * 8..bytes { ram[from + i] = 0 }
+}
+
 priv fn load_elf(mut ram: [u8], image: [u8], record: [u8], boot_offset: u64) -> u32 {
     if record.len() > 147456 || boot_offset > ram.len() || record.len() > ram.len() - boot_offset {
         return 6
@@ -59,8 +73,8 @@ priv fn load_elf(mut ram: [u8], image: [u8], record: [u8], boot_offset: u64) -> 
         let start = read_le(image, ph + 24, 8) - BASE
         let bytes = read_le(image, ph + 32, 8)
         let length = read_le(image, ph + 40, 8)
-        for j in 0u64..bytes { ram[start + j] = image[offset + j] }
-        for j in bytes..length { ram[start + j] = 0 }
+        copy_words(mut ram, start, image, offset, bytes)
+        clear_words(mut ram, start + bytes, length - bytes)
     }
     for i in 0u64..record.len() { ram[boot_offset + i] = record[i] }
     entry.to_u32()

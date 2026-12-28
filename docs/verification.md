@@ -118,7 +118,8 @@ syndromes and return addresses for selected faults.
 
 The [nested board tests](../test/nest.mjs) fork inside an unfinished command
 and compare every serial byte on QEMU and Wasm. The QEMU interrupt log must
-also contain four lower-EL write permission faults, two in each of blocks
+also contain eight lower-EL write permission faults. Four come from the first
+boot, one for each block it touches. The fork adds two in each of blocks
 0 and 2. This distinguishes the observed behaviour from copying the entire
 machine up front. The first writer copies the shared blocks. The second
 still faults on its read-only descriptors but can keep the originals.

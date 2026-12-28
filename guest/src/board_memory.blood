@@ -36,6 +36,14 @@ priv fn occupied(map: BoardMap) -> u64 {
     mask
 }
 
+// The machine starts with zeroed RAM. A new board maps its blocks read-only, so the first write to each
+// one is seen and only blocks that an earlier board changed need clearing.
+priv fn take_dirty(mut state: System, map: BoardMap) -> u64 {
+    let used = state.dirty & occupied(map)
+    state.dirty &= ~used
+    used
+}
+
 priv fn other_blocks(state: System, slot: u64) -> u64 {
     let mask = 0u64
     for i in 0..state.tasks.len() {
@@ -73,6 +81,7 @@ priv fn copy_on_write(mut state: System, slot: u64, esr: u64, address: u64) -> b
     let source = previous.blocks[index].to_u64()
     if source != block { Mmu.copy(board_block(block), board_block(source), LARGE_PAGE) }
     unfreeze(mut state.tasks[slot].board, index, block)
+    state.dirty |= 1u64 << block
     map_board(state.tasks[slot].space, state.tasks[slot].board)
     true
 }

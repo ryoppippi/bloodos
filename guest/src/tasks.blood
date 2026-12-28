@@ -22,6 +22,7 @@ priv struct Task {
 
 priv struct System {
     frames: Frames = Frames {}
+    dirty: u64 = 0
     tasks: [Task; 8] = [Task {}, Task {}, Task {}, Task {}, Task {}, Task {}, Task {}, Task {}]
     next_pid: u64 = 1
 }

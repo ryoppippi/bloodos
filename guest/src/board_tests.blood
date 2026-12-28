@@ -72,3 +72,10 @@ test "a fork never hands the other board's block to the writer" {
     assert private_block(a, 0, 3) is .Some(3)
     assert (occupied(a) & occupied(b)).popcount() == 7
 }
+
+test "a new board clears exactly the blocks that an earlier one changed" {
+    let state = System { dirty: 0b100_0000_0101 }
+    assert take_dirty(mut state, BoardMap {}) == 0b101
+    assert state.dirty == 0b100_0000_0000
+    assert take_dirty(mut state, BoardMap {}) == 0
+}
