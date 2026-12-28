@@ -1,7 +1,9 @@
-<a href="https://bloodos.ryoppippi.com/#twins"><picture>
+<a href="https://bloodos.ryoppippi.com/film.mp4"><picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.webp">
   <img src="docs/images/hero.webp" width="100%" alt="Can you write an operating system in Blood? Yes. A kernel written in Blood prints a greeting with no operating system underneath. Then a running machine is forked in the middle of a command: one copy writes RED, the other writes BLUE, and seven of nine memory blocks stay shared.">
 </picture></a>
+
+<p align="center"><a href="https://bloodos.ryoppippi.com/film.mp4"><b>▶ Watch with sound</b></a> (34 seconds) · <a href="https://bloodos.ryoppippi.com"><b>Boot it in your browser</b></a></p>
 
 # BloodOS
 
@@ -9,7 +11,7 @@
 
 Blood has no official bare-metal target. We found a way round that with the stock compiler and wrote a kernel. Then we wrote the ARM64 CPU it runs on, also in Blood. Then we ran that CPU inside the kernel, booted the kernel again, and forked the second one before it finished typing.
 
-**[Boot it in your browser](https://bloodos.ryoppippi.com/#twins)**, or run it on QEMU with Nix.
+Run it [in your browser](https://bloodos.ryoppippi.com), or on QEMU with Nix.
 
 ```sh
 nix run github:x-ryoppippi/bloodos -- twins
@@ -20,6 +22,21 @@ The command needs an Apple silicon Mac, or ARM64 or x86-64 Linux, with [Nix flak
 The browser version is one HTML file. The CPU, the kernel and the console all run on your machine, with no server involved.
 
 **[Boot your own Blood](docs/first-kernel.md)** · **[Use BloodOS](docs/guide.md)** · **[How it works](docs/design.md)** · **[What is proved](docs/verification.md)**
+
+## Read the Blood
+
+| What | Start here | All of it | Lines |
+| --- | --- | --- | ---: |
+| The smallest kernel | [hello/src/kernel.blood](metal/hello/src/kernel.blood) | [metal/](metal) | 19 |
+| Kernel | [kernel.blood](guest/src/kernel.blood) | [guest/src/](guest/src) | about 2,500 with the shell |
+| Forking a running OS | [board.blood](guest/src/board.blood), [board_memory.blood](guest/src/board_memory.blood) | | |
+| Shell | [commands.blood](guest/src/commands.blood) | | |
+| ARM64 CPU | [core.blood](machine/src/core.blood) | [machine/src/](machine/src) | about 1,400 |
+| Running that CPU inside the kernel | [monitor.blood](nest/monitor.blood) | [nest/](nest) | 80 |
+| Browser terminal | [terminal.blood](frontend/src/terminal.blood) | [frontend/src/](frontend/src) | about 300 |
+| Build, test and verification tools | [main.blood](tools/main.blood) | [tools/](tools) | about 1,000 |
+
+Tests and finite models add about 3,600 lines of Blood. GitHub does not recognise the language yet, so its language bar leaves out every `.blood` file and shows only what is around them: about 350 lines of assembly, the HTML and JavaScript that connect the page and the terminal, the build files and a few supplementary Lean proofs.
 
 ## Nothing underneath
 
@@ -51,16 +68,6 @@ Type `halt` and the kernel switches the machine off. The machine is QEMU's `virt
 BloodOS types `write world ` inside the inner machine and stops before Enter. The outer kernel copies the running CPU and shares its memory until one side writes. One copy finishes the line with `RED`, the other with `BLUE`. Type `nest 3` or `nest 4` to step into either one, and Ctrl+Z to step out.
 
 The same CPU source becomes a WebAssembly module for the browser and an ARM64 program for the machine inside the machine. On a computer with QEMU the outer CPU is QEMU's. Add `--wasm` to use the one written in Blood.
-
-| Written in Blood | Lines |
-| --- | ---: |
-| [Kernel, shell and built-in commands](guest/src) | about 2,500 |
-| [ARM64 CPU, timer, interrupt controller and UART](machine/src) | about 1,400 |
-| [Build, test and verification tools](tools) | about 1,000 |
-| [Browser console logic](frontend/src) | about 300 |
-| Tests and finite models | about 3,600 |
-
-Around it are about 350 lines of assembly, the HTML and JavaScript that connect the page and the terminal, and a few supplementary Lean proofs.
 
 ## Boot your own Blood
 
